@@ -1,0 +1,14 @@
+build/
+plugins/
+.vs/
+*.user
+*.bak*
+__pycache__/
+*.mp4
+*.csv
+
+# Working notes, recordings and map dumps stay local
+/AGENTS.md
+/BRIEF.md
+/docs/
+/stages/
