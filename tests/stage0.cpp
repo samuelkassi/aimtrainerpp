@@ -1,5 +1,5 @@
 // Stage 0 independent tests, written from stages/0-discovery.md and docs/map-findings.md.
-// Runs the real src/aimcompanion.cpp and src/discovery/*.cpp against tests/fakesdk.
+// Runs the real src/DiscoveryPlugin.cpp and src/discovery/*.cpp against tests/fakesdk.
 // Everything is driven the way the game does it: console commands, hooks and drawing.
 // Synthetic data only. usage: stage0.exe <empty sandbox folder>
 #include "discovery/Motion.h"
@@ -88,7 +88,7 @@ struct Rig
     {
         w() = {};
         w().data = sandbox / name;
-        root = w().data / "aimcompanion" / "discovery";
+        root = w().data / "aimtrainerpp" / "discovery";
         loadMap(0);
         plugin = MakePlugin();
         plugin->gameWrapper = std::make_shared<GameWrapper>();

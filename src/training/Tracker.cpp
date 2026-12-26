@@ -35,8 +35,19 @@ std::string Settings::text() const
     return s.empty() ? "none" : s;
 }
 
+void Stats::enter(Mode mode, Settings settings)
+{
+    const int next = streakGroup(mode, settings);
+    if (next && next != group)
+    {
+        group = next;
+        streak = 0;
+    }
+}
+
 void Stats::record(const Shot &shot)
 {
+    enter(shot.mode, shot.settings);
     if (shot.result == "reset")
         return;
     last = shot.speed;
@@ -44,6 +55,8 @@ void Stats::record(const Shot &shot)
     {
         ++made;
         best = std::max(best, ++streak);
+        sessionBests[group] = std::max(sessionBests[group], streak);
+        sessionBests[0] = std::max(sessionBests[0], streak);
         if (last)
         {
             sum += *last;
@@ -96,17 +109,18 @@ void Tracker::begin(const Frame &f)
     start = f.time;
     startWorld = f.world;
     lastTouch = -1;
-    samples = 0;
-    manualRequested = rose = missing = false;
+    samples = scoreTicks = 0;
+    manualRequested = rose = missing = finalWall = false;
     hadBall = f.ball != 0;
     launch(f);
 }
 
 void Tracker::touch(double time, float world)
 {
-    if (mode() == Mode::Lobby || (lastTouch >= 0 && time - lastTouch < .003))
+    if (mode() == Mode::Lobby || (lastTouch >= 0 && world == lastTouchWorld && samples == 0))
         return;
     lastTouch = time;
+    lastTouchWorld = world;
     ++current.touches;
     current.speed.reset();
     samples = 0;
@@ -155,6 +169,8 @@ std::optional<Shot> Tracker::finish()
         return {};
     auto p = std::move(*pending);
     pending.reset();
+    if (!p.made)
+        scoreTicks = 0;
     p.shot.result = p.made ? "made" : p.manual && !p.countReset ? "reset" : "missed";
     p.shot.reason = p.made ? "target" : p.manual ? "reset" : p.timeout ? "timeout" : "wall";
     return std::move(p.shot);
@@ -170,7 +186,8 @@ std::optional<Shot> Tracker::settle(double time)
 std::optional<Shot> Tracker::step(const Frame &f, bool countReset)
 {
     std::optional<Shot> done;
-    const bool playing = f.inField && !f.returned && f.mode != Mode::Lobby;
+    // ReturnedToSpawn stays set until the next Survival entry.
+    const bool playing = f.inField && f.mode != Mode::Lobby && (f.mode != Mode::Survival || !f.returned);
     const bool same = f.mode == mode();
     if (pending)
     {
@@ -185,6 +202,8 @@ std::optional<Shot> Tracker::step(const Frame &f, bool countReset)
                            f.position.distance(previous.position) > 45))
                 launch(f);
             initialCount = f.count;
+            if (scoreTicks)
+                --scoreTicks;
             previous = f;
             hadBall |= f.ball != 0;
             missing = !f.ball;
@@ -194,7 +213,11 @@ std::optional<Shot> Tracker::step(const Frame &f, bool countReset)
         rose = false;
     }
 
-    if (mode() == Mode::Lobby || !same)
+    // Game over can clear the field flag several ticks before the last put-back.
+    if (mode() == Mode::Survival && previous.lives > 0 && f.lives == 0 && !f.returned &&
+        hadBall && (previous.position.y < -3050 || (f.ball && f.position.y < -3050)))
+        finalWall = true;
+    if (mode() == Mode::Lobby || (!same && !(finalWall && f.mode == Mode::Lobby)))
     {
         if (playing)
         {
@@ -211,23 +234,37 @@ std::optional<Shot> Tracker::step(const Frame &f, bool countReset)
     const bool survival = mode() == Mode::Survival;
     const bool lostLife = survival && previous.lives > f.lives;
     const bool expired = survival && (f.countdown == 0 || (previous.countdown == 1 && f.countdown > 1));
+    // A second Count increment can arrive after the CSV flush during a hitch.
+    // Bound the guard in physics samples so a missing touch cannot hide a later make.
+    if (current.touches || reset)
+        scoreTicks = 0;
+    if (scoreTicks)
+    {
+        initialCount = f.count;
+        --scoreTicks;
+    }
     rose |= f.count > initialCount;
     if (!f.ball)
     {
         missing = hadBall;
-        if (!playing && !lostLife && !expired && !reset)
+        if (!playing && !lostLife && !expired && !reset && !finalWall)
             current = {};
         return done;
     }
     const bool replaced = hadBall && (missing || f.ball != previous.ball);
-    const float dt = std::clamp(f.world - previous.world, 1.f / 120, 0.05f);
+    const float dt = std::max(f.world - previous.world, 1.f / 120);
     const float allowance = std::max(f.velocity.length(), previous.velocity.length()) * dt + 25;
     const float movement = previous.position.distance(f.position);
     const bool gap = f.world - previous.world > .05f;
-    const bool jump = hadBall && movement > allowance &&
-                      (!gap || previous.car.distance(f.car) > 250 || f.position.y - previous.position.y > 500 ||
-                       rose || reset || lostLife);
-    const bool wall = hadBall && previous.position.y < -3050;
+    // After a freeze the ball could have flown anywhere within the allowance. The map ending the
+    // shot, or the ball going back further than either velocity explains, still means a put-back.
+    const float retreat = f.position.y - previous.position.y;
+    const bool ended = rose || f.count < previous.count || reset || lostLife || finalWall;
+    const bool putBack = ended || retreat > std::max({0.f, previous.velocity.y, f.velocity.y}) * dt + 300;
+    const bool beyond = movement > allowance;
+    const bool jump = hadBall && (gap ? putBack || (beyond && (previous.car.distance(f.car) > 2300 * dt + 25 || retreat > 500))
+                                      : beyond);
+    const bool wall = finalWall || (hadBall && previous.position.y < -3050);
     const bool lobbyCar = f.car.y > 8000 && previous.car.y < 8000;
     const bool manual = reset || (lobbyCar && playing && !lostLife && !expired && f.car.y > 9900);
     const bool timeout = survival && !manual && !wall && (expired || lostLife);
@@ -235,7 +272,7 @@ std::optional<Shot> Tracker::step(const Frame &f, bool countReset)
     const bool returned =
         replaced || (jump && (movement > 300 || wall || manual || rose || timeout)) || (manual && lobbyCar);
     // A final Survival timeout can return directly to the lobby.
-    if (returned && !entering && (playing || timeout || (lostLife && wall)))
+    if (returned && !entering && (playing || timeout || finalWall || (lostLife && wall)))
     {
         current.end = f.time;
         if (wall && !current.wallSpeed)
@@ -244,10 +281,11 @@ std::optional<Shot> Tracker::step(const Frame &f, bool countReset)
             current.reason = "wall";
         pending = Pending{std::move(current), initialCount, rose, manual, timeout, countReset};
         begin(f);
+        scoreTicks = 6; // 50 ms at 120 Hz, independent of render stalls.
         if (!playing)
             current = {};
     }
-    else if (!playing)
+    else if (!playing && !finalWall)
         current = {};
     else if (!hadBall || (entering && (jump || replaced)))
     {

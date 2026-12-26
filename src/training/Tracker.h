@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include "discovery/Motion.h"
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -19,6 +20,14 @@ struct Settings
     bool drops{}, distance{}, size{};
     std::string text() const;
 };
+// Stable indices for saved records. The lobby shows the overall record.
+constexpr int streakGroup(Mode mode, Settings settings)
+{
+    if (mode == Mode::Normal)
+        return 3 + 4 * settings.drops + 2 * settings.distance + settings.size;
+    return mode == Mode::Easy ? 1 : mode == Mode::Survival ? 2 : 0;
+}
+inline constexpr int streakGroupCount = streakGroup(Mode::Normal, {true, true, true}) + 1;
 struct Frame
 {
     double time{};
@@ -44,6 +53,13 @@ struct Stats
     int made{}, missed{}, streak{}, best{}, measuredMakes{};
     double sum{};
     std::optional<double> last;
+    int group{};
+    std::array<int, streakGroupCount> sessionBests{};
+    int sessionBest(Mode mode, Settings settings) const
+    {
+        return sessionBests[streakGroup(mode, settings)];
+    }
+    void enter(Mode mode, Settings settings);
     void record(const Shot &shot);
     double accuracy() const;
 };
@@ -60,10 +76,10 @@ class Tracker
     std::optional<Pending> pending;
     Frame previous{};
     Shot current{};
-    int drill{}, initialCount{}, samples{};
-    bool rose{}, missing{}, hadBall{}, manualRequested{};
+    int drill{}, initialCount{}, samples{}, scoreTicks{};
+    bool rose{}, missing{}, hadBall{}, manualRequested{}, finalWall{};
     double resetAt{}, lastTouch{-1}, start{};
-    float startWorld{};
+    float startWorld{}, lastTouchWorld{};
     void begin(const Frame &f);
     void launch(const Frame &f);
     void sampleFlight(const Frame &f);

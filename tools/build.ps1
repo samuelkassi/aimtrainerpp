@@ -1,4 +1,4 @@
-# Build Aim Companion (Release x64) into plugins\aimcompanion.dll and print only errors, a warning count and the build id.
+# Build Aim Trainer ++ (Release x64) into plugins\aimtrainerpp.dll and print only errors, a warning count and the build id.
 # Never install or hot reload. Full log in build\last-build.log.
 param([switch]$Neutral, [ValidateSet("v143","v145")]$Toolset="v143")
 . "$PSScriptRoot\common.ps1"
@@ -25,7 +25,7 @@ try {
         if (!$aliasDrive) { throw 'No free drive letter for the neutral build.' }
     }
     $target = if ($Neutral) { 'Rebuild' } else { 'Build' }
-    & $msbuild (Join-Path $source 'aimcompanion.vcxproj') "-t:$target" -p:Configuration=Release -p:Platform=x64 "-p:PlatformToolset=$Toolset" "-p:BakkesModSdkPath=$sdk" `
+    & $msbuild (Join-Path $source 'aimtrainerpp.vcxproj') "-t:$target" -p:Configuration=Release -p:Platform=x64 "-p:PlatformToolset=$Toolset" "-p:BakkesModSdkPath=$sdk" `
         -p:TrackFileAccess=false -p:PostBuildEventUseInBuild=false -v:quiet -nologo "-flp:logfile=$log;verbosity=normal" | Out-Null
     $code = $LASTEXITCODE
 }
@@ -52,5 +52,5 @@ foreach ($value in @([Text.Encoding]::UTF8.GetString($bytes), [Text.Encoding]::U
     }
 }
 "Embedded path check passed."
-"Build OK. plugins\aimcompanion.dll = $(Get-ShortHash $BuiltDll). Installed = $(Get-ShortHash $InstalledDll)."
+"Build OK. plugins\aimtrainerpp.dll = $(Get-ShortHash $BuiltDll). Installed = $(Get-ShortHash $InstalledDll)."
 

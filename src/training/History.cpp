@@ -133,7 +133,7 @@ History::History(fs::path local, Report callback) : root(std::move(local)), repo
 void History::warn(std::string text)
 {
     warned = true;
-    report("Aim Companion: " + text);
+    report("Aim Trainer ++: " + text);
 }
 
 void History::read(const fs::path &path, bool record)
@@ -161,6 +161,14 @@ void History::read(const fs::path &path, bool record)
         width = names.size();
         column = pos - names.begin();
     }
+    std::string session;
+    int lastGroup = 0, lastStreak = 0, carried = 0;
+    const bool grouped = record && path.filename() == "best-streaks.txt";
+    if (grouped)
+    {
+        width = 2;
+        column = 1;
+    }
     while (std::getline(in, line))
     {
         if (line.empty())
@@ -175,20 +183,54 @@ void History::read(const fs::path &path, bool record)
         if (n < 0)
             continue;
         if (record)
-            persisted = std::max(persisted, n);
-        best = std::max(best, n);
+        {
+            const int group = grouped ? number(row[0]) : 0;
+            if (group < 0 || group >= static_cast<int>(records.size()) || (grouped && !group))
+                continue;
+            auto &r = records[group];
+            r.persisted = std::max(r.persisted, n);
+            r.best = std::max(r.best, n);
+            continue;
+        }
+        records[0].best = std::max(records[0].best, n);
+        if (width < 13)
+            continue;
+        int group = 0;
+        if (row[5] == "Easy")
+            group = streakGroup(Mode::Easy, {});
+        else if (row[5] == "Survival")
+            group = streakGroup(Mode::Survival, {});
+        else if (row[5] == "Normal" && width >= 24)
+        {
+            auto bit = [](const std::string &s) { return s == "0" || s == "1"; };
+            if (bit(row[21]) && bit(row[22]) && bit(row[23]))
+                group = streakGroup(Mode::Normal, {row[21] == "1", row[22] == "1", row[23] == "1"});
+        }
+        // Older files could carry a streak across a change of drill settings.
+        // Subtract the inherited part only while that exact run continues.
+        if (session != row[1] || row[6] == "missed" || n - (row[6] == "made") != lastStreak)
+            carried = 0;
+        else if (group != lastGroup)
+            carried = lastStreak;
+        if (group && row[6] == "made")
+            records[group].best = std::max(records[group].best, n - carried);
+        session = row[1];
+        lastGroup = group;
+        lastStreak = n;
     }
     if (in.bad())
         warn("History read interrupted in " + pathText(path));
 }
 
-void History::remember(int value)
+void History::remember(int group, int value)
 {
+    auto &[best, persisted] = records[group];
     best = std::max(best, value);
     if (best <= persisted)
         return;
     // Append each new high once. A torn write cannot replace the previous high.
-    if (writeLine(root / "best-streak.txt", std::to_string(best), false))
+    const auto path = root / (group ? "best-streaks.txt" : "best-streak.txt");
+    if (writeLine(path, group ? std::format("{},{}", group, best) : std::to_string(best), false))
         persisted = best;
     else
         warn("Cannot persist the all-time record. Check the local data folder.");
@@ -199,12 +241,18 @@ int History::select(const fs::path &folder)
     warned = false;
     file = (folder.empty() ? root : folder) / "shots.csv";
     read(root / "best-streak.txt", true);
+    read(root / "best-streaks.txt", true);
     read(root / "recovery" / "shots.csv", false);
     read(root / "shots.csv", false);
     if (file != root / "shots.csv")
         read(file, false);
-    remember(best);
-    return best;
+    for (int i = 1; i < static_cast<int>(records.size()); ++i)
+    {
+        remember(i, records[i].best);
+        records[0].best = std::max(records[0].best, records[i].best);
+    }
+    remember(0, records[0].best);
+    return records[0].best;
 }
 
 bool History::append(const Shot &s, const std::string &id, int index, const Stats &stats)
@@ -218,7 +266,9 @@ bool History::append(const Shot &s, const std::string &id, int index, const Stat
         warn(ok ? "Destination unavailable or incompatible. Saved shot in " + pathText(fallback)
                 : "Both CSV writes failed. Unsaved row: " + line);
     }
-    remember(stats.best);
+    if (s.result == "made")
+        remember(streakGroup(s.mode, s.settings), stats.streak);
+    remember(0, stats.best);
     return ok;
 }
 } // namespace aim::training

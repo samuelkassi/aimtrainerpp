@@ -1,9 +1,9 @@
-# Shared helpers for the Aim Companion tools. Dot-source it: . "$PSScriptRoot\common.ps1"
+# Shared helpers for the Aim Trainer ++ tools. Dot-source it: . "$PSScriptRoot\common.ps1"
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent
 $BakkesDir = Join-Path $env:APPDATA 'bakkesmod\bakkesmod'
-$BuiltDll = Join-Path $Root 'plugins\aimcompanion.dll'
-$InstalledDll = Join-Path $BakkesDir 'plugins\aimcompanion.dll'
+$BuiltDll = Join-Path $Root 'plugins\aimtrainerpp.dll'
+$InstalledDll = Join-Path $BakkesDir 'plugins\aimtrainerpp.dll'
 
 function Get-ShortHash([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path)) { return '(missing)' }

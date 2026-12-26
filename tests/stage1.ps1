@@ -1,6 +1,6 @@
 # Stage 1 independent tests. Builds the real training sources against tests\fakesdk and runs them.
 # Never touches the game, the installed plugin or real training data. Never edit the tests to get a pass.
-# Checks whose name starts with BUG describe faults found in review of 0.1.0. They fail until fixed.
+# Checks whose name starts with BUG describe faults found in review. They fail until fixed.
 # -Recordings also replays the private Stage 0 recordings and compares them with the matched outcomes.
 param([switch]$Recordings)
 . "$PSScriptRoot\..\tools\common.ps1"
@@ -21,7 +21,7 @@ try {
     & "$out\stage1.exe" $sandbox
     if ($LASTEXITCODE) { $failed = $true }
     if ($Recordings) {
-        $data = Join-Path $BakkesDir 'data\aimcompanion\discovery'
+        $data = Join-Path $BakkesDir 'data\aimtrainerpp\discovery'
         foreach ($pair in @(@('20261226_192508', 'discovery-matches.tsv', 'outcome'), @('20261226_195109', 'discovery-matches-0.0.2.tsv', 'observed'))) {
             $want = Import-Csv (Join-Path $Root "docs\$($pair[1])") -Delimiter "`t" | Where-Object { $_.log_s }
             $got = @(& "$Root\tools\replay.ps1" -Recording (Join-Path $data $pair[0]) | Where-Object { $_ -match '^[\d.]+\t' } | ForEach-Object { ,($_ -split "`t") })

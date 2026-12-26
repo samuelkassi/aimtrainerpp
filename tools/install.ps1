@@ -2,7 +2,7 @@
 . "$PSScriptRoot\common.ps1"
 function Confirm-GameClosed {
     if (Get-Process -Name RocketLeague -ErrorAction SilentlyContinue) {
-        throw 'Close Rocket League before installing Aim Companion.'
+        throw 'Close Rocket League before installing Aim Trainer ++.'
     }
 }
 Confirm-GameClosed
@@ -15,7 +15,7 @@ if (Test-Path -LiteralPath $InstalledDll) {
     }
     $folder = Join-Path $Root ('build\backups\installed-' + (Get-Date -Format yyyyMMdd-HHmmss-fff))
     New-Item -ItemType Directory -Path $folder | Out-Null
-    $backup = Join-Path $folder 'aimcompanion.dll'
+    $backup = Join-Path $folder 'aimtrainerpp.dll'
     Copy-Item -LiteralPath $InstalledDll -Destination $backup
     if ((Get-FileHash -LiteralPath $backup -Algorithm SHA256).Hash -ne $previous) {
         throw 'Backup verification failed. Installation cancelled.'

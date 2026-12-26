@@ -133,13 +133,13 @@ void Discovery::row(const std::string &kind, const std::string &name, const std:
 void Discovery::start()
 {
     if (events.is_open())
-        return console->log("Aim Companion is already logging.");
+        return console->log("Aim Trainer ++ is already logging.");
     origin = std::chrono::steady_clock::now();
     blocked = 0;
     if (!attach())
         return console->log("Load Coco's Aim Training in Free Play before aim_log 1.");
 
-    auto root = game->GetDataFolder() / "aimcompanion" / "discovery";
+    auto root = game->GetDataFolder() / "aimtrainerpp" / "discovery";
     std::error_code error;
     fs::create_directories(root, error);
     std::time_t stamp = std::time(nullptr);
@@ -167,13 +167,13 @@ void Discovery::start()
         if (ticks.is_open())
             ticks.close();
         detach();
-        return console->log("Aim Companion could not create the discovery CSV files.");
+        return console->log("Aim Trainer ++ could not create the discovery CSV files.");
     }
     events << "t,world_time,kind,name,old,new,detail\n";
     ticks << "t,world_time,ball_x,ball_y,ball_z,ball_vx,ball_vy,ball_vz,car_x,car_y,car_z,car_vx,car_vy,car_vz,"
              "count\n";
     origin = std::chrono::steady_clock::now();
-    console->log(L"Aim Companion 0.0.2 recording in " + dir.wstring());
+    console->log(L"Aim Trainer ++ 0.0.2 recording in " + dir.wstring());
     sampleTime();
     poll(true);
     flush();
@@ -188,8 +188,8 @@ void Discovery::stop()
     events.close();
     ticks.close();
     detach();
-    console->log(events && ticks ? "Aim Companion logging stopped."
-                                 : "Aim Companion write failed. Check disk space.");
+    console->log(events && ticks ? "Aim Trainer ++ logging stopped."
+                                 : "Aim Trainer ++ write failed. Check disk space.");
 }
 
 void Discovery::flush()
@@ -398,7 +398,7 @@ void Discovery::recordTarget(const std::string &name, Point location, const std:
 void Discovery::status()
 {
     if (!sequence || !events.is_open())
-        return console->log("Aim Companion 0.0.2: no active recording.");
+        return console->log("Aim Trainer ++ 0.0.2: no active recording.");
     if (active.size() == 1)
     {
         auto &[name, pos] = *active.begin();
@@ -406,11 +406,11 @@ void Discovery::status()
                            : name.ends_with("_1") ? "medium"
                            : name.ends_with("_7") ? "small"
                                                   : "easy";
-        console->log(std::format("Aim Companion 0.0.2: {} {} at {}", size, name, pos));
+        console->log(std::format("Aim Trainer ++ 0.0.2: {} {} at {}", size, name, pos));
         row("status", name, "", pos, size);
     }
     else
-        console->log(std::format("Aim Companion 0.0.2: {} active triggers, {} action bindings, last candidate {}",
+        console->log(std::format("Aim Trainer ++ 0.0.2: {} active triggers, {} action bindings, last candidate {}",
                                  active.size(), actions.size(), lastCandidate.empty() ? "none" : lastCandidate));
     flush();
 }
@@ -467,7 +467,7 @@ void Discovery::poll(bool initial, bool mainOnly)
             std::format("{} variables, {} triggers", vars.size(), targets.size()));
         row("event", "target_bindings", "", std::to_string(actions.size()), "0.0.2");
         if (targets.empty() && actions.empty())
-            console->log("Aim Companion found no target bindings. Use aim_status after entering a drill.");
+            console->log("Aim Trainer ++ found no target bindings. Use aim_status after entering a drill.");
     }
     for (auto &v : vars)
     {

@@ -1,6 +1,6 @@
 ﻿#include "discovery/Discovery.h"
 
-class AimCompanion : public BakkesMod::Plugin::BakkesModPlugin
+class AimTrainerPP : public BakkesMod::Plugin::BakkesModPlugin
 {
     std::shared_ptr<aim::Discovery> discovery;
 
@@ -16,10 +16,10 @@ class AimCompanion : public BakkesMod::Plugin::BakkesModPlugin
 };
 
 #undef BAKKESMOD_STANDARD_PLUGIN_STUFF
-#define BAKKESMOD_STANDARD_PLUGIN_STUFF BAKKESMOD_PLUGIN_API_VERSION, "aimcompanion.cpp"
-BAKKESMOD_PLUGIN(AimCompanion, "Aim Companion", "0.0.2", PLUGINTYPE_FREEPLAY)
+#define BAKKESMOD_STANDARD_PLUGIN_STUFF BAKKESMOD_PLUGIN_API_VERSION, "DiscoveryPlugin.cpp"
+BAKKESMOD_PLUGIN(AimTrainerPP, "Aim Trainer ++", "0.0.2", PLUGINTYPE_FREEPLAY)
 
-void AimCompanion::onLoad()
+void AimTrainerPP::onLoad()
 {
     discovery = std::make_shared<aim::Discovery>(gameWrapper, cvarManager);
     std::weak_ptr<aim::Discovery> weak = discovery;
@@ -48,7 +48,7 @@ void AimCompanion::onLoad()
             else
                 console->log("Use aim_log 1 to start or aim_log 0 to stop.");
         },
-        "Start or stop Aim Companion discovery", 0);
+        "Start or stop Aim Trainer ++ discovery", 0);
     cvarManager->registerNotifier(
         "aim_mark",
         [weak](std::vector<std::string> args) {

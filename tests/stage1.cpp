@@ -738,6 +738,21 @@ struct Rig
         tick();
         settle();
     }
+    void leave(const std::string &mode)
+    {
+        flag(mode) = flag("ResetInField") = false;
+        w().table[w().car].v = {0, 9000, 53};
+        tick();
+        settle();
+    }
+    void reload()
+    {
+        hook("Function TAGame.LoadingScreen_TA.HandlePreLoadMap");
+        unloadMap();
+        loadMap();
+        hook("Function TAGame.LoadingScreen_TA.HandlePostLoadMap");
+        tick();
+    }
     void spawn()
     {
         w().table[w().ball].v = {0, 0, 1100};
@@ -781,10 +796,13 @@ bool Has(const std::string &text, const std::string &part)
     return text.find(part) != std::string::npos;
 }
 
+const std::string kBests = "Current streak|Session best|All-time best|";
+#include "stage1_records.h"
+
 void EndToEnd(const fs::path &box)
 {
     {
-        const auto data = box / "e2e", local = data / "aimcompanion";
+        const auto data = box / "e2e", local = data / "aimtrainerpp";
         WriteText(local / "shots.csv", kHeader + "\r\n" + OldRow(3));
         Rig r(data);
         r.tick();
@@ -795,28 +813,28 @@ void EndToEnd(const fs::path &box)
         r.shot(true);
         auto p = r.panel();
         check(Has(p, "2 made") && Has(p, "0 missed") && Has(p, "100.0%"), "panel totals", p);
-        check(Has(p, "Best streak (all time)|2|3|"), "current 2 shown beside the all-time best 3", p);
+        check(Has(p, kBests + "2|2|2|"), "a record made with Size off is not borrowed with Size on", p);
         check(Has(p, "108.0 km/h|108.0 km/h"), "last and average speed", p);
         check(Has(p, "Normal") && Has(p, "Drops off") && Has(p, "Size on"), "mode and switches", p);
         r.shot(true);
         r.shot(true);
-        check(Has(r.panel(), "|4|4|"), "a new record shows at once", r.panel());
+        check(Has(r.panel(), kBests + "4|4|4|"), "a new record shows at once", r.panel());
         auto rows = Rows(local / "shots.csv");
         check(rows.size() == 6 && rows.back()[12] == "4" && rows.back()[23] == "1", "rows are on disk as shots end");
         r.command("aim_session_reset");
         p = r.panel();
-        check(Has(p, "0 made") && Has(p, "|0|4|"), "session reset clears the session and keeps the best", p);
+        check(Has(p, "0 made") && Has(p, kBests + "0|0|4|"), "session reset clears the session and keeps the best", p);
         r.settle();
         r.shot(false);
         rows = Rows(local / "shots.csv");
         check(rows.size() == 7 && rows.back()[1] != rows[5][1], "a session reset starts a new session id");
         check(rows.back()[6] == "missed" && rows.back()[7] == "wall", "miss logged after the session reset");
 
-        r.plugin->cvarManager->cvars["aimcompanion_overlay"].setValue("0");
+        r.plugin->cvarManager->cvars["aimtrainerpp_overlay"].setValue("0");
         check(r.panel().empty(), "overlay can be hidden");
         r.shot(true);
         check(Rows(local / "shots.csv").size() == 8, "logging carries on with the overlay hidden");
-        r.plugin->cvarManager->cvars["aimcompanion_overlay"].setValue("1");
+        r.plugin->cvarManager->cvars["aimtrainerpp_overlay"].setValue("1");
 
         auto manual = [&] {
             r.hook("Function TAGame.PlayerController_TA.PlayerResetTraining");
@@ -828,11 +846,11 @@ void EndToEnd(const fs::path &box)
             r.spawn();
             r.settle();
         };
-        r.plugin->cvarManager->cvars["aimcompanion_reset_is_miss"].setValue("0");
+        r.plugin->cvarManager->cvars["aimtrainerpp_reset_is_miss"].setValue("0");
         manual();
         rows = Rows(local / "shots.csv");
         check(rows.back()[6] == "reset" && rows.back()[12] == "1", "excluded reset logged, streak unchanged", rows.back()[6]);
-        r.plugin->cvarManager->cvars["aimcompanion_reset_is_miss"].setValue("1");
+        r.plugin->cvarManager->cvars["aimtrainerpp_reset_is_miss"].setValue("1");
         manual();
         rows = Rows(local / "shots.csv");
         check(rows.back()[6] == "missed" && rows.back()[7] == "reset" && rows.back()[12] == "0", "resets count as misses by default");
@@ -875,7 +893,7 @@ void EndToEnd(const fs::path &box)
         r.loadMap();
         r.hook("Function TAGame.LoadingScreen_TA.HandlePostLoadMap");
         r.enter("ClassicMode");
-        check(Has(r.panel(), "0 made") && Has(r.panel(), "|0|4|"), "a reload starts a session and keeps the best", r.panel());
+        check(Has(r.panel(), "0 made") && Has(r.panel(), kBests + "0|0|3|"), "a reload turns the switches off and shows that setup", r.panel());
         check(Rows(local / "shots.csv").size() == size, "a reload is not a shot");
         check(r.w().badReads == 0, "nothing dead is read across a reload", r.w().firstBadRead);
 
@@ -894,23 +912,31 @@ void EndToEnd(const fs::path &box)
         check(game->drawables.empty(), "panel removed on unload");
         r.load();
         r.tick();
-        check(Has(r.panel(), "|0|4|"), "best survives a plugin restart", r.panel());
+        check(Has(r.panel(), kBests + "0|0|3|"), "best survives a plugin restart", r.panel());
+        r.leave("ClassicMode");
+        check(Has(r.panel(), kBests + "0|0|4|"), "the lobby shows the overall best after a restart", r.panel());
+        r.flag("RandomTargets") = true;
+        r.enter("ClassicMode");
+        check(Has(r.panel(), kBests + "0|0|4|"), "and the other setup kept its own", r.panel());
     }
     {
         const auto data = box / "folders", away = box / "my drive" / "aim";
         WriteText(away / "shots.csv", kHeader + "\r\n" + OldRow(15));
-        Rig r(data, {{"aimcompanion_csv_folder", pathText(away)}});
+        Rig r(data, {{"aimtrainerpp_csv_folder", pathText(away)}});
         r.tick();
-        check(Has(r.panel(), "|0|15|"), "the saved folder is used at startup", r.panel());
+        check(Has(r.panel(), kBests + "0|0|15|"), "the saved folder is used at startup", r.panel());
         r.enter("EasyMode");
         r.shot(true);
-        check(Rows(away / "shots.csv").size() == 3 && !fs::exists(data / "aimcompanion" / "shots.csv"), "shots go to the chosen folder");
-        auto &folder = r.plugin->cvarManager->cvars["aimcompanion_csv_folder"];
+        check(Rows(away / "shots.csv").size() == 3 && !fs::exists(data / "aimtrainerpp" / "shots.csv"), "shots go to the chosen folder");
+        auto &folder = r.plugin->cvarManager->cvars["aimtrainerpp_csv_folder"];
         folder.setValue("relative\\path");
         r.shot(true);
-        check(Rows(data / "aimcompanion" / "shots.csv").size() == 2, "a relative folder falls back to local storage");
+        check(Rows(data / "aimtrainerpp" / "shots.csv").size() == 2, "a relative folder falls back to local storage");
         folder.setValue("local");
-        check(Has(r.panel(), "|2|15|"), "folder changes keep the streak and the best", r.panel());
+        check(Has(r.panel(), kBests + "2|2|2|"), "folder changes keep the streak, Easy does not borrow from Normal", r.panel());
+        r.leave("EasyMode");
+        r.enter("ClassicMode");
+        check(Has(r.panel(), kBests + "0|0|15|"), "the other folder's Normal record is kept", r.panel());
         r.command("aim_status");
         check(Has(r.said(), "2 made") && Has(r.said(), "shots.csv"), "aim_status shows totals and file", r.said());
     }
@@ -924,7 +950,7 @@ void EndToEnd(const fs::path &box)
         r.tick();
         r.spawn();
         r.tick();
-        check(r.panel().empty() && !fs::exists(box / ("no_" + name) / "aimcompanion"), "other maps are ignored: no " + name);
+        check(r.panel().empty() && !fs::exists(box / ("no_" + name) / "aimtrainerpp"), "other maps are ignored: no " + name);
     }
     {
         Rig r(box / "online");
@@ -952,6 +978,12 @@ int main(int argc, char **argv)
     Details();
     Storage(box / "storage");
     EndToEnd(box);
+    LongFreezes();
+    FreezeLaunches();
+    LastLife();
+    SavedRecords(box / "records");
+    LiveRecords(box / "live");
+    LateDestroy(box / "destroy");
     std::cout << checks << " checks, " << failures << " failures\n";
     return failures ? 1 : 0;
 }

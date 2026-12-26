@@ -13,7 +13,7 @@ New-Item -ItemType Directory -Force $sandbox | Out-Null
 Push-Location $Root
 try {
     & cl.exe /nologo /EHsc /std:c++20 /O2 /W4 /permissive- /DNOMINMAX /Itests\fakesdk /Isrc "/Fo$out\" "/Fe$out\stage0.exe" `
-        tests\stage0.cpp src\aimcompanion.cpp src\discovery\Discovery.cpp
+        tests\stage0.cpp src\DiscoveryPlugin.cpp src\discovery\Discovery.cpp
     if ($LASTEXITCODE) { throw 'Stage 0 tests did not compile.' }
     & "$out\stage0.exe" $sandbox
     if ($LASTEXITCODE) { throw 'Stage 0 tests failed.' }

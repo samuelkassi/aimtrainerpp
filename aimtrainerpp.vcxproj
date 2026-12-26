@@ -22,7 +22,7 @@
     <!-- tools\build.ps1 finds the SDK in the BakkesMod install and passes it in. -->
     <BakkesModSdkPath Condition="'$(BakkesModSdkPath)'==''">$(BAKKESMOD_SDK)</BakkesModSdkPath>
     <OutDir>$(ProjectDir)plugins\</OutDir>
-    <IntDir>$(ProjectDir)build\.intermediates\aimcompanion\$(Configuration)\</IntDir>
+    <IntDir>$(ProjectDir)build\.intermediates\aimtrainerpp\$(Configuration)\</IntDir>
     <LinkIncremental>false</LinkIncremental>
   </PropertyGroup>
   <Target Name="CheckSdk" BeforeTargets="PrepareForBuild">
@@ -48,7 +48,7 @@
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalOptions>/PDBALTPATH:aimcompanion.pdb %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalOptions>/PDBALTPATH:aimtrainerpp.pdb %(AdditionalOptions)</AdditionalOptions>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
