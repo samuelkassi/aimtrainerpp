@@ -8,10 +8,20 @@ A BakkesMod plugin for Rocket League that tracks your shots on Coco's Aim Traini
 
 - Detects makes, misses, resets and Survival timeouts in the Normal, Easy and Survival modes.
 - Measures shot speed just after your last touch.
-- Shows makes, misses, accuracy, streaks and speeds. The current streak, session best and all-time best appear side by side. Each best matches the current mode and, in Normal, all three lobby switches. Changing setup starts a fresh streak. The lobby shows both records across all setups.
+- Shows makes, misses, accuracy, streaks and speeds. The current streak, session best and all-time best appear side by side. Each best matches the current mode and, in Normal, all three lobby switches. The lobby shows the completed session and the overall all-time best.
 - Saves one row per shot to `shots.csv`, with the map's lobby settings (random drops, distance and target size) for each Normal mode shot.
 
-It works in freeplay on that one map and does nothing anywhere else.
+Tracking and the overlay run only in Free Play on Coco's Aim Training map. Every drill entry starts a new session, even when you pick the same mode again. Totals, accuracy, speeds and session streaks start fresh. Your saved shots and all-time records stay intact.
+
+## Settings
+
+Open **F2 > Plugins > Aim Trainer ++**. You can change settings even while you're away from the map.
+
+- Move the overlay with **Horizontal position** and **Vertical position**. These place its top left corner as a percentage of the screen. The panel stops at the edges so it stays visible. **Size** ranges from 25% to 300%. **Restore layout** returns it to the original position and size.
+- Turn off **Show overlay** to train without the panel. Shots still count and save.
+- **Count resets as misses** starts on. Turn it off to record future manual resets as `reset` without affecting accuracy or streaks.
+- On the map, **Reset session** clears the current totals and streaks. It preserves saved shots and all-time records. A shot still in flight counts in the session where it finishes.
+- Under **Shot history**, enter a full folder path without quotes and select **Apply folder**. **Use default folder** switches back. Existing files stay where they are. The folder is checked as soon as you apply it. If it cannot be used, a CSV warning appears and shots go to the `recovery` folder in the plugin's data folder. The same happens while `shots.csv` is open in Excel. The warning ends with the first shot that reaches the file again. F6 has the details.
 
 ## Commands
 
@@ -22,6 +32,9 @@ Open the console with F6.
 | `aim_status` | Show the current totals, streaks and CSV location |
 | `aim_session_reset` | Clear session statistics and session bests. Keep all-time records |
 | `aimtrainerpp_overlay 0` | Hide the overlay and keep logging. Use 1 to show it |
+| `aimtrainerpp_overlay_x 0.01` | Set horizontal position from 0 to 1. Default is 0.01 |
+| `aimtrainerpp_overlay_y 0.30` | Set vertical position from 0 to 1. Default is 0.30 |
+| `aimtrainerpp_overlay_size 1` | Set scale from 0.25 to 3. Default is 1 |
 | `aimtrainerpp_reset_is_miss 0` | Leave manual resets out of your accuracy and streak. They count as misses by default |
 | `aimtrainerpp_csv_folder "C:\path"` | Save `shots.csv` somewhere else. Use `local` for the default |
 
@@ -45,12 +58,15 @@ The tests run the real plugin code against a small stand-in for the BakkesMod SD
 ```powershell
 powershell -ExecutionPolicy Bypass -File tests\stage0.ps1
 powershell -ExecutionPolicy Bypass -File tests\stage1.ps1
+powershell -ExecutionPolicy Bypass -File tests\stage2.ps1
 ```
 
-Stage 0 covers the discovery logger that was used to work out how the map behaves. Stage 1 covers the shot tracker. Checks starting with `BUG` are known faults and fail until they are fixed.
+Stage 0 covers the discovery logger that was used to work out how the map behaves. Stage 1 covers the shot tracker. Stage 2 works the settings page with a simulated mouse and keyboard. Checks starting with `BUG` are known faults and fail until they are fixed.
 
 ## Credits
 
 The Aim Training map is by Coco. This plugin only reads it and is not affiliated with the map or its author.
 
 The [BakkesMod SDK](https://github.com/bakkesmodorg/BakkesModSDK) comes from your own BakkesMod install and is not included here.
+
+The settings page uses Dear ImGui 1.75, included under its [MIT license](src/third_party/imgui/LICENSE.txt).

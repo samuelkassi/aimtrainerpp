@@ -36,7 +36,7 @@
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <WarningLevel>Level3</WarningLevel>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
-      <PreprocessorDefinitions>NDEBUG;_WINDOWS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>NDEBUG;_WINDOWS;AIM_SETTINGS_WINDOW;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories>$(ProjectDir)src;$(BakkesModSdkPath)\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
@@ -55,6 +55,9 @@
     <ClCompile Include="src\TrainingPlugin.cpp" />
     <ClCompile Include="src\training\Tracker.cpp" />
     <ClCompile Include="src\training\History.cpp" />
+    <ClCompile Include="src\third_party\imgui\imgui.cpp" />
+    <ClCompile Include="src\third_party\imgui\imgui_draw.cpp" />
+    <ClCompile Include="src\third_party\imgui\imgui_widgets.cpp" />
     <ClInclude Include="src\**\*.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

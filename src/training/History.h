@@ -19,7 +19,8 @@ class History
         int best{}, persisted{};
     };
     std::array<Record, streakGroupCount> records{};
-    bool warned{};
+    // A blocked file is over once a shot reaches it. Other warnings last until the next select.
+    bool warned{}, blocked{};
     void read(const std::filesystem::path &path, bool record);
     void remember(int group, int value);
     void warn(std::string text);
@@ -38,7 +39,7 @@ class History
     }
     bool warning() const
     {
-        return warned;
+        return warned || blocked;
     }
 };
 } // namespace aim::training

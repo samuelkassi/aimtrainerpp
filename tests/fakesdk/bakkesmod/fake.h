@@ -8,6 +8,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -56,6 +57,15 @@ struct World
     int badReads = 0;
     std::string firstBadRead;
     std::filesystem::path data;
+    // Work the plugin hands to the game thread. Tests decide when it runs.
+    std::vector<std::function<void()>> queue;
+    // Set while a settings page is being drawn. SDK calls made then are unsafe in the game.
+    static inline thread_local bool rendering = false;
+    int renderCalls = 0;
+    void touched()
+    {
+        renderCalls += rendering;
+    }
 
     uintptr_t add(Object o)
     {
@@ -65,6 +75,7 @@ struct World
     }
     Object &at(uintptr_t address, const char *what)
     {
+        touched();
         static Object dead;
         auto it = table.find(address);
         if (it != table.end())
@@ -75,6 +86,7 @@ struct World
         return dead;
     }
 };
+inline std::mutex queueLock;
 inline World &world()
 {
     static World w;
@@ -243,24 +255,38 @@ struct SequenceWrapper : SequenceObjectWrapper
     }
 };
 
+namespace fake
+{
+struct Shape
+{
+    float x, y, w, h;
+    std::string text; // empty for a box
+};
+} // namespace fake
 struct CanvasWrapper
 {
     std::vector<std::string> *drawn = nullptr;
+    std::vector<fake::Shape> *shapes = nullptr;
+    Vector2 size{1600, 900};
+    Vector2F at{};
     void SetPosition(Vector2)
     {
     }
-    void SetPosition(Vector2F)
+    void SetPosition(Vector2F p)
     {
+        at = p;
     }
     void SetColor(LinearColor)
     {
     }
-    void FillBox(Vector2F)
+    void FillBox(Vector2F b)
     {
+        if (shapes)
+            shapes->push_back({at.X, at.Y, b.X, b.Y, {}});
     }
     Vector2 GetSize()
     {
-        return {1600, 900};
+        return size;
     }
     Vector2F GetStringSize(std::string text, float x, float y)
     {
@@ -272,9 +298,15 @@ struct CanvasWrapper
     void FillBox(Vector2)
     {
     }
-    void DrawString(std::string text, float, float, bool)
+    void DrawString(std::string text, float x, float y, bool)
     {
-        drawn->push_back(std::move(text));
+        if (shapes)
+        {
+            auto s = GetStringSize(text, x, y);
+            shapes->push_back({at.X, at.Y, s.X, s.Y, text});
+        }
+        if (drawn)
+            drawn->push_back(std::move(text));
     }
 };
 
@@ -285,8 +317,15 @@ class GameWrapper
     std::multimap<std::string, std::function<void(CarWrapper, void *, std::string)>> carHooks;
     std::vector<std::function<void(CanvasWrapper)>> drawables;
 
+    void Execute(std::function<void(GameWrapper *)> f)
+    {
+        auto &w = fake::world();
+        std::lock_guard guard(fake::queueLock);
+        w.queue.push_back([f = std::move(f), this] { f(this); });
+    }
     ServerWrapper GetCurrentGameState()
     {
+        fake::world().touched();
         return ServerWrapper(fake::world().server);
     }
     SequenceWrapper GetMainSequence()
@@ -308,6 +347,10 @@ class GameWrapper
     std::string GetCurrentMap()
     {
         return "Labs_Underpass_P";
+    }
+    std::filesystem::path GetBakkesModPath()
+    {
+        return fake::world().data / "bakkesmod";
     }
     std::filesystem::path GetDataFolder()
     {
@@ -342,6 +385,11 @@ class CVarWrapper
         std::vector<std::function<void(std::string, CVarWrapper)>> changed;
     };
     std::shared_ptr<State> state = std::make_shared<State>();
+    bool null = false;
+    bool IsNull()
+    {
+        return null;
+    }
     std::string getStringValue()
     {
         return state->value;
@@ -357,6 +405,7 @@ class CVarWrapper
     }
     void setValue(std::string v)
     {
+        fake::world().touched();
         auto old = std::exchange(state->value, std::move(v));
         for (auto &b : state->bools)
             *b = state->value == "1";
@@ -378,6 +427,16 @@ class CVarManagerWrapper
         c.state->value = saved.count(name) ? saved[name] : value;
         return c;
     }
+    CVarWrapper getCvar(std::string name)
+    {
+        fake::world().touched();
+        auto it = cvars.find(name);
+        if (it != cvars.end())
+            return it->second;
+        CVarWrapper none;
+        none.null = true;
+        return none;
+    }
     std::map<std::string, std::function<void(std::vector<std::string>)>> notifiers;
     std::vector<std::string> console;
     void registerNotifier(std::string name, std::function<void(std::vector<std::string>)> f, std::string, unsigned char)
@@ -386,6 +445,7 @@ class CVarManagerWrapper
     }
     void log(std::string text)
     {
+        fake::world().touched();
         console.push_back(std::move(text));
     }
     void log(std::wstring text)

@@ -7,11 +7,20 @@
 
 namespace aim::training
 {
+struct OverlayLayout
+{
+    static constexpr float minSize = .25f, maxSize = 3.f;
+    float x = .01f, y = .30f, size = 1.f;
+};
+
 // Match the default Rings ++ canvas layout at 1080p.
-inline void drawPanel(CanvasWrapper canvas, const Stats &stats, Mode mode, Settings options, bool warning)
+inline void drawPanel(CanvasWrapper canvas, const Stats &stats, Mode mode, Settings options, bool warning,
+                      OverlayLayout layout = {})
 {
     const auto screen = canvas.GetSize();
-    const float scale = screen.Y / 1080.f, font = 1.7f * scale;
+    if (screen.X <= 0 || screen.Y <= 0)
+        return;
+    const float scale = screen.Y / 1080.f * layout.size, font = 1.7f * scale;
     const float pad = 8 * scale, gap = 14 * scale, line = 24 * scale;
     const LinearColor white(255, 255, 255, 255), faint(255, 255, 255, 150),
         green(40, 200, 70, 255), red(230, 60, 60, 255);
@@ -63,24 +72,26 @@ inline void drawPanel(CanvasWrapper canvas, const Stats &stats, Mode mode, Setti
     float span = 0;
     for (float column : columns)
         span += column + gap;
-    const Vector2F box{std::max(width, span - gap) + 2 * pad, line * rows.size() + 2 * pad};
-    const float left = std::clamp(.01f * screen.X, 0.f, std::max(0.f, screen.X - box.X));
-    const float top = std::clamp(.30f * screen.Y, 0.f, std::max(0.f, screen.Y - box.Y));
+    const float w = std::max(width, span - gap) + 2 * pad, h = line * rows.size() + 2 * pad;
+    const float fit = std::min({1.f, screen.X / w, screen.Y / h});
+    const Vector2F box{w * fit, h * fit};
+    const float left = std::clamp(layout.x * screen.X, 0.f, std::max(0.f, screen.X - box.X));
+    const float top = std::clamp(layout.y * screen.Y, 0.f, std::max(0.f, screen.Y - box.Y));
     canvas.SetPosition(Vector2F{left, top});
     canvas.SetColor(LinearColor(20, 20, 20, 170));
     canvas.FillBox(box);
-    float y = top + pad;
+    float y = top + pad * fit;
     for (const auto &row : rows)
     {
-        float x = left + pad;
+        float x = left + pad * fit;
         for (size_t i = 0; i < row.size(); ++i)
         {
             canvas.SetColor(row[i].color);
             canvas.SetPosition(Vector2F{x, y});
-            canvas.DrawString(row[i].text, font, font, true);
-            x += columns[i] + gap;
+            canvas.DrawString(row[i].text, font * fit, font * fit, true);
+            x += (columns[i] + gap) * fit;
         }
-        y += line;
+        y += line * fit;
     }
 }
 } // namespace aim::training

@@ -259,7 +259,7 @@ void LiveRecords(const fs::path &box)
         r.shot(true);
         shows("1|1|1|", "a first record for a setup");
         r.leave("ClassicMode");
-        shows("1|3|12|", "lobby shows the best of all setups");
+        shows("1|1|12|", "the lobby shows the drill that just ended and the overall record");
         r.enter("SurvivalMode");
         shows("0|0|0|", "Survival has its own");
         r.shot(true);
@@ -268,7 +268,7 @@ void LiveRecords(const fs::path &box)
         r.leave("SurvivalMode");
         r.flag("RandomDrops") = false;
         r.enter("ClassicMode");
-        shows("0|3|12|", "switching back restores the session best");
+        shows("0|0|12|", "coming back to a setup starts a fresh session");
         for (int i = 0; i < 13; ++i)
             r.shot(true);
         shows("13|13|13|", "a new all-time best");

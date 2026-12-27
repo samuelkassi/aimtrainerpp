@@ -3,7 +3,10 @@
 #include "bakkesmod/wrappers/Engine/WorldInfoWrapper.h"
 #include "training/History.h"
 #include "training/MapReader.h"
-#include "training/Overlay.h"
+#include "training/Preferences.h"
+#ifdef AIM_SETTINGS_WINDOW
+#include "training/SettingsPage.h"
+#endif
 #include <chrono>
 #include <mutex>
 
@@ -29,7 +32,7 @@ class Training
     Stats stats;
     Tracker tracker;
     MapReader map;
-    std::string session;
+    std::string session, destination;
     int next{};
     uintptr_t sequence{}, refused{};
     double retry{};
@@ -94,15 +97,28 @@ class Training
   public:
     std::recursive_mutex gate;
     bool alive = true;
-    std::shared_ptr<bool> countReset = std::make_shared<bool>(true);
-    std::shared_ptr<bool> overlay = std::make_shared<bool>(true);
+    Preferences prefs;
+    struct View
+    {
+        Preferences prefs;
+        std::string destination, session;
+        bool warning;
+        int made, missed;
+    };
+    View view() const
+    {
+        return {prefs, destination, sequence ? session : "", history.warning(),
+                stats.made, stats.missed};
+    }
 
     Training(std::shared_ptr<GameWrapper> g, std::shared_ptr<CVarManagerWrapper> c)
         : game(g), console(c), history(game->GetDataFolder() / "aimtrainerpp", [c](std::string s) { c->log(s); })
     {
     }
-    void select(std::string folder)
+    void select(const std::string &saved)
     {
+        const auto folder = folderText(saved);
+        prefs.folder = folder;
         try
         {
             auto path = folder == "local" ? std::filesystem::path{}
@@ -113,13 +129,14 @@ class Training
                 path.clear();
             }
             history.select(path);
-            console->log("Aim Trainer ++ CSV: " + pathText(history.destination()));
         }
         catch (const std::exception &)
         {
             console->log("Aim Trainer ++ could not use this path. Using local storage.");
             history.select({});
         }
+        destination = pathText(history.destination());
+        console->log("Aim Trainer ++ CSV: " + destination);
         stats.best = history.bestFor(tracker.mode(), tracker.settings());
     }
     void unload()
@@ -189,14 +206,17 @@ class Training
             f.position = point(ball.GetLocation());
             f.velocity = point(ball.GetVelocity());
         }
-        save(tracker.step(f, *countReset));
-        // Finish a pending shot under its original switches before changing records.
+        // A drill entry can also finish the previous drill's last shot.
+        const int previousDrill = tracker.drillNumber();
+        save(tracker.step(f, prefs.countReset));
+        if (tracker.drillNumber() != previousDrill)
+            newSession();
         stats.enter(tracker.mode(), tracker.settings());
         stats.best = history.bestFor(tracker.mode(), tracker.settings());
     }
-    void clearSession()
+    void clearSession(const std::string &expected = {})
     {
-        if (!sequence)
+        if (!sequence || (!expected.empty() && expected != session))
             return;
         save(tracker.finish());
         // A shot still in flight belongs intact to the session where it ends.
@@ -206,25 +226,32 @@ class Training
     void status()
     {
         console->log(
-            std::format("Aim Trainer ++ 0.1.5 | {} | {} made, {} missed | streak {} | session best {} | all-time best {} | {}",
+            std::format("Aim Trainer ++ 0.2.3 | {} | {} made, {} missed | streak {} | session best {} | all-time best {} | {}",
                         sequence ? label(tracker.mode()) : "waiting for Aim Training", stats.made, stats.missed,
                         stats.streak, stats.sessionBest(tracker.mode(), tracker.settings()), stats.best,
-                        pathText(history.destination())));
+                        destination));
     }
     void draw(CanvasWrapper canvas)
     {
-        if (sequence && *overlay)
-            drawPanel(canvas, stats, tracker.mode(), tracker.settings(), history.warning());
+        if (sequence && prefs.overlay)
+            drawPanel(canvas, stats, tracker.mode(), tracker.settings(), history.warning(), prefs.layout);
     }
 };
 } // namespace aim::training
 
 using aim::training::Training;
 class AimTrainerPP : public BakkesMod::Plugin::BakkesModPlugin
+#ifdef AIM_SETTINGS_WINDOW
+    , public aim::training::SettingsPage
+#endif
 {
     std::shared_ptr<Training> training;
 
   public:
+#ifdef AIM_SETTINGS_WINDOW
+    void RenderSettings() override;
+    std::weak_ptr<Training> settingsTarget;
+#endif
     void onLoad() override;
     void onUnload() override
     {
@@ -239,11 +266,49 @@ class AimTrainerPP : public BakkesMod::Plugin::BakkesModPlugin
 
 #undef BAKKESMOD_STANDARD_PLUGIN_STUFF
 #define BAKKESMOD_STANDARD_PLUGIN_STUFF BAKKESMOD_PLUGIN_API_VERSION, "TrainingPlugin.cpp"
-BAKKESMOD_PLUGIN(AimTrainerPP, "Aim Trainer ++", "0.1.5", PLUGINTYPE_FREEPLAY)
+BAKKESMOD_PLUGIN(AimTrainerPP, "Aim Trainer ++", "0.2.3", PLUGINTYPE_FREEPLAY)
+
+#ifdef AIM_SETTINGS_WINDOW
+void AimTrainerPP::RenderSettings()
+{
+    auto live = settingsTarget.lock();
+    if (!live)
+        return;
+    Training::View view;
+    {
+        std::lock_guard guard(live->gate);
+        if (!live->alive)
+            return;
+        view = live->view();
+    }
+    auto post = [this](auto action) {
+        gameWrapper->Execute([weak = settingsTarget, action](GameWrapper *) {
+            if (auto app = weak.lock())
+            {
+                std::lock_guard guard(app->gate);
+                if (app->alive)
+                    action(*app);
+            }
+        });
+    };
+    auto set = [&](std::string name, std::string value) {
+        post([manager = cvarManager, name, value](Training &) {
+            auto cvar = manager->getCvar(name);
+            if (!cvar.IsNull())
+                cvar.setValue(value);
+        });
+    };
+    renderPage(view.prefs, view.destination, view.warning, !view.session.empty(), view.made, view.missed,
+               set, [&] { post([id = view.session](Training &app) { app.clearSession(id); }); });
+}
+#endif
 
 void AimTrainerPP::onLoad()
 {
     training = std::make_shared<Training>(gameWrapper, cvarManager);
+#ifdef AIM_SETTINGS_WINDOW
+    settingsTarget = training;
+#endif
     auto run = [weak = std::weak_ptr<Training>(training)](auto action) {
         if (auto live = weak.lock())
         {
@@ -252,16 +317,53 @@ void AimTrainerPP::onLoad()
                 action(*live);
         }
     };
-    cvarManager->registerCvar("aimtrainerpp_reset_is_miss", "1", "Count resets as misses", true, true, 0, true, 1)
-        .bindTo(training->countReset);
-    cvarManager->registerCvar("aimtrainerpp_overlay", "1", "Show Aim Trainer ++", true, true, 0, true, 1)
-        .bindTo(training->overlay);
+    // BakkesMod only applies its saved settings when the game starts. Apply them here too, for a
+    // plugin loaded later.
+    const auto saved = aim::training::savedSettings(gameWrapper->GetBakkesModPath() / "cfg" / "config.cfg", "aimtrainerpp_");
+    auto restore = [&saved](CVarWrapper var, const std::string &name) {
+        const auto it = saved.find(name);
+        if (it != saved.end() && var.getStringValue() != it->second)
+            var.setValue(it->second);
+    };
+    auto numeric = [&](const char *name, const char *description, float initial, float low, float high, auto apply) {
+        auto var = cvarManager->registerCvar(name, std::format("{}", initial), description, true, true, low, true, high);
+        restore(var, name);
+        auto update = [=](std::string, CVarWrapper value) {
+            run([&](Training &app) {
+                apply(app.prefs, aim::training::settingNumber(value.getStringValue(), initial, low, high));
+            });
+        };
+        update({}, var);
+        var.addOnValueChanged(update);
+    };
+    numeric("aimtrainerpp_reset_is_miss", "Count resets as misses", 1, 0, 1,
+            [](auto &p, float v) { p.countReset = v != 0; });
+    numeric("aimtrainerpp_overlay", "Show Aim Trainer ++", 1, 0, 1,
+            [](auto &p, float v) { p.overlay = v != 0; });
+    const aim::training::OverlayLayout defaults;
+    numeric("aimtrainerpp_overlay_x", "Horizontal position", defaults.x, 0, 1,
+            [](auto &p, float v) { p.layout.x = v; });
+    numeric("aimtrainerpp_overlay_y", "Vertical position", defaults.y, 0, 1,
+            [](auto &p, float v) { p.layout.y = v; });
+    numeric("aimtrainerpp_overlay_size", "Overlay scale", defaults.size, defaults.minSize, defaults.maxSize,
+            [](auto &p, float v) { p.layout.size = v; });
     auto folder = cvarManager->registerCvar("aimtrainerpp_csv_folder", "local",
                                             "Absolute CSV folder or local for plugin data");
-    training->select(folder.getStringValue());
-    folder.addOnValueChanged([run](std::string, CVarWrapper value) {
-        run([&](Training &app) { app.select(value.getStringValue()); });
-    });
+    restore(folder, "aimtrainerpp_csv_folder");
+    auto choose = [run, manager = cvarManager, game = gameWrapper](std::string, CVarWrapper value) {
+        const auto text = value.getStringValue(), clean = aim::training::folderText(text);
+        run([&](Training &app) { app.select(clean); });
+        if (clean == text)
+            return;
+        // Store the clean path, once this change has finished.
+        game->Execute([manager, text, clean](GameWrapper *) {
+            auto var = manager->getCvar("aimtrainerpp_csv_folder");
+            if (!var.IsNull() && var.getStringValue() == text)
+                var.setValue(clean);
+        });
+    };
+    choose({}, folder);
+    folder.addOnValueChanged(choose);
     cvarManager->registerNotifier(
         "aim_status", [run](std::vector<std::string>) { run([](Training &app) { app.status(); }); },
         "Show current training statistics and file", 0);

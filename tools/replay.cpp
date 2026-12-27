@@ -125,7 +125,15 @@ try
             sample.position = vec(2);
             sample.velocity = vec(5);
         }
+        const int previousDrill = tracker.drillNumber();
         emit(tracker.step(sample, !exclude));
+        if (tracker.drillNumber() != previousDrill)
+        {
+            id = sessionId();
+            index = 0;
+            stats = {};
+            stats.best = history.bestFor(tracker.mode(), tracker.settings());
+        }
     }
     emit(tracker.finish());
     return failed ? 1 : 0;

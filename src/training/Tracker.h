@@ -91,6 +91,10 @@ class Tracker
     std::optional<Shot> step(const Frame &f, bool countReset = true);
     std::optional<Shot> finish();
     std::optional<Shot> settle(double time);
+    int drillNumber() const
+    {
+        return drill;
+    }
     Mode mode() const
     {
         return current.mode;

@@ -107,9 +107,9 @@ bool writeLine(const fs::path &path, std::string_view line, bool csv)
     std::ofstream out(path, std::ios::app | std::ios::binary);
     if (empty && csv)
         out << header << "\r\n";
-    if (separator)
-        out << "\r\n";
-    out << line << "\r\n";
+    // An empty line only checks that the file can be written.
+    if (!line.empty())
+        out << (separator ? "\r\n" : "") << line << "\r\n";
     out.flush();
     out.close();
     return bool(out);
@@ -238,14 +238,21 @@ void History::remember(int group, int value)
 
 int History::select(const fs::path &folder)
 {
-    warned = false;
+    warned = blocked = false;
     file = (folder.empty() ? root : folder) / "shots.csv";
     read(root / "best-streak.txt", true);
     read(root / "best-streaks.txt", true);
     read(root / "recovery" / "shots.csv", false);
     read(root / "shots.csv", false);
     if (file != root / "shots.csv")
+    {
         read(file, false);
+        if (!writeLine(file, {}, true))
+        {
+            blocked = true;
+            report("Aim Trainer ++: Cannot save shots in " + pathText(file) + ". They go to the recovery folder until this is fixed.");
+        }
+    }
     for (int i = 1; i < static_cast<int>(records.size()); ++i)
     {
         remember(i, records[i].best);
@@ -259,12 +266,20 @@ bool History::append(const Shot &s, const std::string &id, int index, const Stat
 {
     auto line = encode(s, id, index, stats.streak);
     bool ok = writeLine(file, line, true);
-    if (!ok)
+    const auto fallback = root / "recovery" / "shots.csv";
+    if (ok && blocked)
     {
-        auto fallback = root / "recovery" / "shots.csv";
+        blocked = false;
+        report("Aim Trainer ++: Shots are saving to " + pathText(file) + " again. Any from before are in " + pathText(fallback));
+    }
+    else if (!ok)
+    {
+        blocked = true;
         ok = file != fallback && writeLine(fallback, line, true);
-        warn(ok ? "Destination unavailable or incompatible. Saved shot in " + pathText(fallback)
-                : "Both CSV writes failed. Unsaved row: " + line);
+        if (ok)
+            report("Aim Trainer ++: Destination unavailable or incompatible. Saved shot in " + pathText(fallback));
+        else
+            warn("Both CSV writes failed. Unsaved row: " + line);
     }
     if (s.result == "made")
         remember(streakGroup(s.mode, s.settings), stats.streak);
