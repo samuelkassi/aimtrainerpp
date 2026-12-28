@@ -1,4 +1,4 @@
-// Stage 2 independent tests, written from stages/2-settings.md, the brief and the README.
+// Stage 2 independent tests for settings, overlay placement and CSV warnings.
 // Runs the real plugin with its real ImGui settings page. Buttons, sliders and the text box are
 // worked with a simulated mouse and keyboard. Synthetic data only.
 // usage: stage2.exe <empty sandbox folder> <settings|drills>, from the project root
@@ -338,7 +338,8 @@ void Placement(const fs::path &box)
               Text(s[0].w) + " x " + Text(s[0].h));
     }
     // Wherever it goes, all of it stays on the screen, with the text inside the background.
-    Console(r, kFolder, "Q:\\no such drive\\aim");
+    WriteText(box / "unavailable", "file");
+    Console(r, kFolder, pathText(box / "unavailable" / "aim"));
     r.shot(true); // the longest panel, with a CSV warning
     check(Has(r.panel(), "CSV warning"), "the panel shows the warning", r.panel());
     for (Vector2 screen : {Vector2{1920, 1080}, Vector2{1600, 900}, Vector2{1280, 720}, Vector2{800, 600}, Vector2{3440, 1440}, Vector2{3840, 2160},
@@ -530,6 +531,9 @@ void Folders(const fs::path &box)
     Console(r, kFolder, "relative\\path");
     p.frame();
     check(Has(p.text, pathText(local / "shots.csv")), "a relative console path falls back to local storage", p.text);
+    expect(Value(r, kFolder), "local", "rejected console text cannot be stored in config");
+    p.click("Apply folder");
+    check(!Has(p.text, bad) && Value(r, kFolder) == "local", "the folder box matches the effective local setting", p.text);
     Console(r, kFolder, "C:\\" + std::string(5000, 'x'));
     p.frame();
     p.click("Apply folder");
@@ -721,8 +725,8 @@ void FolderWarnings(const fs::path &box)
     WriteText(box / "foreign" / "shots.csv", "name,score\r\nsomething,1\r\n");
     WriteText(box / "ours" / "shots.csv", kHeader + "\r\n" + OldRow(4) + "torn");
     const auto ours = ReadText(box / "ours" / "shots.csv");
-    for (auto [folder, bad] : {std::pair{std::string("Q:\\no such drive\\aim"), true}, std::pair{pathText(box / "blocked"), true},
-                               std::pair{std::string("C:\\a?b\\aim"), true}, std::pair{pathText(box / "foreign"), true},
+    for (auto [folder, bad] : {std::pair{pathText(box / "blocked" / "aim"), true}, std::pair{pathText(box / "blocked"), true},
+                               std::pair{pathText(box / "a?b" / "aim"), true}, std::pair{pathText(box / "foreign"), true},
                                std::pair{pathText(box / "new" / "deep"), false}, std::pair{pathText(box / "ours"), false}})
     {
         Rig r(box / "data");
@@ -741,7 +745,6 @@ void FolderWarnings(const fs::path &box)
     check(!fs::exists(box / "data" / "aimtrainerpp" / "shots.csv"), "the default folder stays empty until a shot is made");
 }
 
-// The game draws the page on its own thread while shots are being tracked.
 // Finding 13: the CSV warning ends once shots reach the chosen file again. It stays for anything
 // that saving the next shot does not put right.
 void WarningEnds(const fs::path &box)
@@ -752,6 +755,15 @@ void WarningEnds(const fs::path &box)
         check(h != INVALID_HANDLE_VALUE, "the test can hold the file open");
         return h;
     };
+    {
+        const auto dir = box / "default_locked";
+        WriteText(dir / "shots.csv", kHeader + "\r\n" + OldRow(8));
+        History h(dir, [](std::string) {});
+        HANDLE lock = excel(dir / "shots.csv");
+        check(h.select({}) == 8 && h.warning(), "an existing default file locked for writing warns on selection");
+        CloseHandle(lock);
+        check(h.select({}) == 8 && !h.warning(), "default selection clears the warning once accessible");
+    }
     for (bool custom : {false, true})
     {
         const std::string name = custom ? "custom folder: " : "default folder: ";
@@ -846,11 +858,14 @@ void WarningEnds(const fs::path &box)
         HANDLE lock = excel(dir / "shots.csv");
         check(!h.append(shot, "S", 2, s) && Has(log, "Unsaved row: S-2,"), "a lost shot is printed in F6", log);
         CloseHandle(lock);
+        log.clear();
         h.append(shot, "S", 3, s);
         check(h.warning() && Rows(dir / "shots.csv").size() == 3, "and keeps its warning");
+        check(!Has(log, "Any from before are in"), "resuming writes never claims an unsaved row is in recovery", log);
     }
 }
 
+// The game draws the page on its own thread while shots are being tracked.
 void Threads(const fs::path &box)
 {
     Rig r(box / "threads");

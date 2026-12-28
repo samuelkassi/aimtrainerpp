@@ -2,26 +2,11 @@
 #include "training/History.h"
 #include <fstream>
 #include <iostream>
-#include <sstream>
+#include "training/Csv.h"
 #include <vector>
 namespace fs = std::filesystem;
 using namespace aim::training;
 
-std::vector<std::string> split(const std::string &line)
-{
-    std::vector<std::string> f(1);
-    bool quoted = false;
-    for (char c : line)
-    {
-        if (c == '"')
-            quoted = !quoted;
-        else if (c == ',' && !quoted)
-            f.emplace_back();
-        else
-            f.back() += c;
-    }
-    return f;
-}
 int wmain(int argc, wchar_t **argv)
 try
 {
@@ -38,7 +23,7 @@ try
     Frame f;
     std::string id, line, event;
     int index = 0;
-    bool failed = false;
+    bool failed = false, normal = false, easy = false, survival = false;
     auto emit = [&](std::optional<Shot> shot) {
         if (!shot)
             return;
@@ -53,13 +38,13 @@ try
     std::getline(ticks, line);
     while (std::getline(ticks, line))
     {
-        auto r = split(line);
+        auto r = fields(line);
         if (r.size() != 15)
             continue;
         const double now = std::stod(r[0]);
         while (!event.empty() && std::stod(event) <= now)
         {
-            auto e = split(event);
+            auto e = fields(event);
             std::getline(events, event);
             if (e.size() != 7)
                 continue;
@@ -69,6 +54,7 @@ try
                 emit(tracker.finish());
                 tracker = {};
                 f = {};
+                normal = easy = survival = false;
                 stats = {};
                 index = 0;
                 if (name == "map_load")
@@ -88,12 +74,13 @@ try
             else if ((e[2] == "snapshot" || e[2] == "var") && e[6].starts_with("Main#"))
             {
                 bool on = e[5] == "1";
-                if (name == "ClassicMode" && on)
-                    f.mode = Mode::Normal;
-                if (name == "EasyMode" && on)
-                    f.mode = Mode::Easy;
-                if (name == "SurvivalMode" && on)
-                    f.mode = Mode::Survival;
+                if (name == "ClassicMode")
+                    normal = on;
+                if (name == "EasyMode")
+                    easy = on;
+                if (name == "SurvivalMode")
+                    survival = on;
+                f.mode = activeMode(normal, easy, survival);
                 if (name == "Lives")
                     f.lives = std::stoi(e[5]);
                 if (name == "CountdownValue")
@@ -127,6 +114,7 @@ try
         }
         const int previousDrill = tracker.drillNumber();
         emit(tracker.step(sample, !exclude));
+        emit(tracker.settle(now));
         if (tracker.drillNumber() != previousDrill)
         {
             id = sessionId();

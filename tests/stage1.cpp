@@ -1,11 +1,14 @@
-// Stage 1 independent tests, written from the Stage 1 plan, the brief and the in-game findings.
+// Stage 1 independent tests for detection, storage and the training plugin.
 // Runs the real TrainingPlugin.cpp and src/training against tests/fakesdk. Synthetic data only.
-// Event order and timings below copy what the two Stage 0 recordings showed.
+// Sim mirrors the two Stage 0 recordings. ReturnEvidence also injects artificial gaps.
 // usage: stage1.exe <empty sandbox folder>
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include "bakkesmod/fake.h"
 #include "support.h"
+#include "training/HistoryWorker.h"
+#include <atomic>
+#include <map>
 
 // The map, as recorded: 6.1 ms ticks, and the same order of changes for each outcome.
 struct Sim
@@ -154,6 +157,115 @@ struct Sim
     }
 };
 
+void ReturnEvidence()
+{
+    for (bool countReset : {false, true})
+    {
+        Sim s;
+        s.countReset = countReset;
+        s.enter(Mode::Normal);
+        s.hit(2400, -300);
+        s.tracker.manualReset(s.f.time);
+        ++s.f.ball;
+        s.f.position = {0, 0, 99.5f};
+        s.f.velocity = {};
+        s.f.car = {0, 10233, 83};
+        s.tick();
+        s.f.resetting = true;
+        s.f.time += .1; // real time advanced, only one physics sample elapsed
+        s.tick();
+        s.f.resetting = false;
+        ++s.f.ball;
+        s.place();
+        s.wait(.4f);
+        expect(s.log(), countReset ? "missed/reset" : "reset/reset", "one manual command across a stalled frame");
+    }
+    {
+        Sim s;
+        s.enter(Mode::Normal);
+        s.hit(2400, -116);
+        const auto ball = s.f.ball;
+        s.f.ball = 0;
+        s.tick();
+        s.f.ball = ball;
+        s.f.position.y -= 2400 * Sim::dt * 2;
+        s.tick();
+        s.wait(.2f);
+        s.reset();
+        expect(s.log(), "missed/reset", "missing observation in uninterrupted flight is not a return");
+        check(s.shots.size() == 1 && s.shots.back().touches == 1, "the reset keeps the touch before the missing sample");
+    }
+    {
+        Sim s;
+        s.enter(Mode::Normal);
+        s.hit(2400, -3290);
+        s.place();
+        s.tick();
+        s.f.time += .07;
+        s.tick();
+        ++s.f.count;
+        s.wait(.4f);
+        s.reset();
+        expect(s.log(), "made/target missed/reset", "first score rise two ticks after a stalled put-back belongs to the old ball");
+    }
+    {
+        Sim s;
+        s.enter(Mode::Survival);
+        s.miss();
+        s.miss();
+        s.f.countdown = 1;
+        s.tick();
+        s.f.countdown = s.f.lives = 0;
+        s.f.inField = false;
+        s.tick();
+        ++s.f.ball;
+        s.place();
+        s.wait(.4f);
+        expect(s.log(), "missed/wall missed/wall missed/timeout", "last timeout when field closes a tick before replacement");
+    }
+    {
+        Sim s;
+        s.enter(Mode::Survival);
+        s.f.countdown = 4;
+        s.hit(3000, -2900);
+        --s.f.lives;
+        s.place();
+        s.tick(.4f);
+        s.wait(.4f);
+        expect(s.log(), "missed/wall", "a hidden wall hit with four seconds left costs a life, no timeout");
+    }
+    {
+        Sim s;
+        s.enter(Mode::Normal);
+        s.hit(2400, -900);
+        s.f.position.x += 600; // lateral correction, away from both spawn and wall
+        s.tick();
+        s.wait(.2f);
+        s.reset();
+        expect(s.log(), "missed/reset", "external lateral teleport is not a put-back");
+    }
+    for (bool side : {false, true})
+    {
+        Sim s;
+        s.f.settings.drops = true;
+        s.enter(Mode::Normal);
+        s.hit(2400, -3625);
+        s.place();
+        if (side)
+            s.f.position.x = -3000;
+        s.tick();
+        s.f.velocity.y = side ? 1500.f : 1100.f;
+        s.f.velocity.x = side ? 1000.f : 0.f;
+        s.f.velocity.z = side ? 0.f : 600.f;
+        s.f.position.y += s.f.velocity.y * Sim::dt;
+        s.wait(.4f);
+        s.reset();
+        check(s.shots.size() == 2 && s.shots.back().drop == (side ? "left" : "powershot"),
+              "a launch velocity arriving one tick after placement determines the drop", s.log());
+        check(s.shots.size() == 2 && s.shots.back().distance == 0, "updating a drop preserves the spawn distance");
+    }
+}
+
 void Outcomes()
 {
     {
@@ -297,7 +409,7 @@ void SurvivalMode()
         s.f.car = {0, 8702, 53};
         s.tick();
         s.wait(1);
-        expect(s.log(), "made/target missed/wall missed/wall missed/wall", "BUG last life lost to a wall miss is recorded");
+        expect(s.log(), "made/target missed/wall missed/wall missed/wall", "last life lost to a wall miss is recorded");
     }
     {
         Sim s;
@@ -334,7 +446,7 @@ void SurvivalMode()
         s.make();
         s.miss();
         expect(s.log(), "made/target made/target missed/wall",
-               std::string(next == Mode::Survival ? "" : "BUG ") + "Survival, back to the lobby, then " + label(next));
+               std::string("Survival, back to the lobby, then ") + label(next));
     }
 }
 
@@ -356,7 +468,7 @@ void Hitches()
             s.place();
             s.wait(.4f);
             expect(s.log(), "missed/wall",
-                  std::format("{} stutter of {:.0f} ms in flight at {:.0f} km/h", gap > .1f ? "BUG" : "short", gap * 1000,
+                  std::format("{} stutter of {:.0f} ms in flight at {:.0f} km/h", gap > .1f ? "long" : "short", gap * 1000,
                               speed * .036));
         }
     for (float gap : {.03f, .06f, .15f})
@@ -383,7 +495,7 @@ void Hitches()
         s.tick(.06f);
         s.wait(.4f);
         s.miss();
-        expect(s.log(), "made/target missed/wall", "BUG a stutter inside a double rise does not turn the next miss into a make");
+        expect(s.log(), "made/target missed/wall", "a stutter inside a double rise does not turn the next miss into a make");
     }
 }
 
@@ -453,7 +565,7 @@ void Details()
         s.fly(2400, -3625);
         s.place();
         s.wait(.4f);
-        check(s.shots.at(0).touches == 2, "BUG contacts on two physics ticks of one frame are two touches",
+        check(s.shots.at(0).touches == 2, "contacts on two physics ticks of one frame are two touches",
               std::to_string(s.shots[0].touches));
     }
     // No speed, bounce or carry may look like a put-back.
@@ -485,6 +597,68 @@ Shot Example(Mode mode = Mode::Normal)
     s.reason = "target";
     s.drop = "default";
     return s;
+}
+
+// Exercise the asynchronous path directly with disposable local folders. A foreign
+// file makes fallback deterministic without requiring a network share or a timer.
+void QueuedStorage(const fs::path &box)
+{
+    const auto local = box / "local", first = box / "first", second = box / "second", blocked = box / "blocked";
+    const std::string foreign = "unrelated,data\r\n1,2\r\n";
+    WriteText(blocked / "shots.csv", foreign);
+    WriteText(first / "shots.csv", kHeader + "\r\n" + OldRow(7, "Easy"));
+    const auto caller = std::this_thread::get_id();
+    std::atomic<bool> offThread{}, reported{};
+    HistoryWorker worker(local, [&](std::string) {
+        if (std::this_thread::get_id() != caller)
+            offThread = true;
+        reported = true;
+    });
+    worker.select(first);
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (worker.bestFor(Mode::Easy, {}) != 7 && std::chrono::steady_clock::now() < until)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        worker.poll();
+    }
+    check(worker.bestFor(Mode::Easy, {}) == 7 && !worker.warning(), "poll publishes the selected folder's records");
+    // Give the worker a backlog before submitting the folder changes.
+    std::string history = kHeader + "\r\n";
+    const auto historicalRow = OldRow(8, "Easy");
+    for (int i = 0; i < 20000; ++i)
+        history += historicalRow;
+    WriteText(box / "large" / "shots.csv", history);
+    worker.select(box / "large");
+    Stats stats;
+    int index = 0;
+    std::map<fs::path, std::vector<int>> expected;
+    for (int cycle = 0; cycle < 4; ++cycle)
+        for (auto dir : {first, blocked, second})
+        {
+            worker.select(dir);
+            for (int n = 0; n < 8; ++n)
+            {
+                stats.best = stats.streak = ++index;
+                worker.append(Example(), "batch", index, stats);
+                expected[dir == blocked ? local / "recovery" : dir].push_back(index);
+            }
+        }
+    worker.close(); // unload without waiting for each individual result
+    check(worker.bestFor(Mode::Easy, {}) == 8, "the large folder's records survive later folder switches");
+    check(reported && !offThread, "close drains queued warnings on the caller thread");
+    expect(ReadText(blocked / "shots.csv"), foreign, "queued fallback never changes a foreign file");
+    for (const auto &[dir, ids] : expected)
+    {
+        const auto rows = Rows(dir / "shots.csv");
+        const size_t start = dir == first ? 2 : 1;
+        check(rows.size() == start + ids.size(), "close drains exactly the queued rows for " + pathText(dir));
+        for (size_t i = 0; i < ids.size() && start + i < rows.size(); ++i)
+        {
+            const auto &row = rows[start + i];
+            check(row.size() == 24 && row[0] == "batch-" + std::to_string(ids[i]) && row[12] == std::to_string(ids[i]),
+                  "FIFO delivery and streak snapshot for shot " + std::to_string(ids[i]));
+        }
+    }
 }
 
 void Storage(const fs::path &box)
@@ -580,9 +754,10 @@ void Storage(const fs::path &box)
     }
     {
         auto h = open(box / "gone");
-        h.select("Q:\\no such drive\\aim");
+        WriteText(box / "unavailable", "file");
+        h.select(box / "unavailable" / "aim");
         three.best = three.streak = 2;
-        check(h.append(Example(), "S", 1, three) && h.warning(), "a missing drive falls back to local recovery");
+        check(h.append(Example(), "S", 1, three) && h.warning(), "an unreachable path falls back to local recovery");
     }
 }
 
@@ -590,6 +765,32 @@ void Storage(const fs::path &box)
 
 void EndToEnd(const fs::path &box)
 {
+    {
+        // Reset between the put-back and its first Count increase.
+        const auto data = box / "pending_reset";
+        Rig r(data);
+        r.enter("ClassicMode");
+        r.shot(true);
+        r.hook("Function TAGame.Ball_TA.OnCarTouch");
+        auto &ball = r.w().table[r.w().ball];
+        ball.velocity = {0, -3000, 0};
+        for (; ball.v.Y > -3285; ball.v.Y -= 25)
+            r.tick();
+        r.spawn();
+        r.tick();
+        r.command("aim_session_reset");
+        r.tick();
+        ++r.count();
+        r.settle();
+        check(Has(r.panel(), "|0 made|0 missed|") && Has(r.panel(), kBests + "0|0|2|"),
+              "a pending return finishes before the session clears and retains the new record", r.panel());
+        r.shot(false);
+        const auto rows = Rows(data / "aimtrainerpp" / "shots.csv");
+        check(rows.size() == 4 && rows[2][1] == rows[1][1] && rows[2][6] == "made" && rows[2][12] == "2",
+              "a late first rise stays in the original CSV session");
+        check(rows.size() == 4 && rows[3][1] != rows[2][1] && rows[3][6] == "missed" && rows[3][12] == "0",
+              "the next session starts with its own miss");
+    }
     {
         const auto data = box / "e2e", local = data / "aimtrainerpp";
         WriteText(local / "shots.csv", kHeader + "\r\n" + OldRow(3));
@@ -667,7 +868,7 @@ void EndToEnd(const fs::path &box)
         const auto before = rows.size();
         rows = Rows(local / "shots.csv");
         check(rows.size() == before || (rows.back()[8] == "1" && rows.back()[9] == "108.00" && rows.back()[19] == "0.00"),
-              "BUG a session reset in mid-shot does not log a half-empty row",
+              "a session reset in mid-shot does not log a half-empty row",
               rows.back()[8] + " touches, speed '" + rows.back()[9] + "', launch y " + rows.back()[19]);
 
         // Map reload.
@@ -762,10 +963,12 @@ int main(int argc, char **argv)
         return 2;
     const fs::path box = argv[1];
     Outcomes();
+    ReturnEvidence();
     SurvivalMode();
     Hitches();
     Details();
     Storage(box / "storage");
+    QueuedStorage(box / "queue");
     EndToEnd(box);
     LongFreezes();
     FreezeLaunches();

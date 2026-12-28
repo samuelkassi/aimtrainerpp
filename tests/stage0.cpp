@@ -1,4 +1,4 @@
-// Stage 0 independent tests, written from stages/0-discovery.md and docs/map-findings.md.
+// Stage 0 independent tests for discovery logging, event order and map lifetime.
 // Runs the real src/DiscoveryPlugin.cpp and src/discovery/*.cpp against tests/fakesdk.
 // Everything is driven the way the game does it: console commands, hooks and drawing.
 // Synthetic data only. usage: stage0.exe <empty sandbox folder>
@@ -476,6 +476,23 @@ void Shots(const fs::path &sandbox)
 
 void Lifetime(const fs::path &sandbox)
 {
+    {
+        Rig r(sandbox, "late_destroy");
+        r.command("aim_log", {"1"});
+        r.tick();
+        r.hook(kPreLoad);
+        r.unloadMap();
+        r.loadMap(1);
+        r.hook(kPostLoad);
+        r.hook(kDestroyed);
+        r.variable("Count").i = 11;
+        r.tick();
+        r.tick();
+        r.command("aim_log", {"0"});
+        auto rows = r.ticks();
+        check(!rows.empty() && rows.back()[14] == "11", "a late Destroyed event cannot silence the new map");
+        check(fake::world().badReads == 0, "late Destroyed never reads dead objects", fake::world().firstBadRead);
+    }
     for (auto unload : {kPreLoad, kDestroyed})
     {
         Rig r(sandbox, unload == kPreLoad ? "reload_pre" : "reload_destroyed");

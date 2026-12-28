@@ -1,7 +1,12 @@
 # Shared helpers for the Aim Trainer ++ tools. Dot-source it: . "$PSScriptRoot\common.ps1"
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent
-$BakkesDir = Join-Path $env:APPDATA 'bakkesmod\bakkesmod'
+$app = Get-ItemProperty -Path 'HKCU:\Software\BakkesMod\AppPath' -ErrorAction SilentlyContinue
+$defaultBakkesDir = Join-Path $env:APPDATA 'bakkesmod\bakkesmod'
+$BakkesDir = $defaultBakkesDir
+if ($app.BakkesModPath -and (Test-Path -LiteralPath ([IO.Path]::Combine($app.BakkesModPath, 'plugins')) -PathType Container -ErrorAction SilentlyContinue)) {
+    $BakkesDir = $app.BakkesModPath
+}
 $BuiltDll = Join-Path $Root 'plugins\aimtrainerpp.dll'
 $InstalledDll = Join-Path $BakkesDir 'plugins\aimtrainerpp.dll'
 
@@ -20,12 +25,16 @@ function Get-VsPath {
 
 function Get-BakkesSdk {
     if ($env:BAKKESMOD_SDK) { return $env:BAKKESMOD_SDK }
-    $key = Get-ItemProperty -Path 'HKCU:\Software\BakkesMod\AppPath' -ErrorAction SilentlyContinue
-    if ($key -and $key.BakkesModPath) { return (Join-Path $key.BakkesModPath 'bakkesmodsdk') }
-    $localSdk = Join-Path $BakkesDir "bakkesmodsdk"
-    if (Test-Path -LiteralPath $localSdk) { return $localSdk }
+    foreach ($base in @($BakkesDir, $defaultBakkesDir)) {
+        $sdk = Join-Path $base 'bakkesmodsdk'
+        if (Test-Path -LiteralPath (Join-Path $sdk 'include\bakkesmod\plugin\bakkesmodplugin.h') -PathType Leaf) { return $sdk }
+    }
     throw 'BakkesMod SDK not found. Install BakkesMod or set BAKKESMOD_SDK.'
 }
 
-
-
+function Enter-AimDevShell {
+    if (Get-Command cl.exe -ErrorAction SilentlyContinue) { return }
+    $vs = Get-VsPath
+    Import-Module (Join-Path $vs 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll') -Scope Global
+    Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64' | Out-Null
+}

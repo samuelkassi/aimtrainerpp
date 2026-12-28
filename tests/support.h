@@ -141,7 +141,7 @@ struct Rig
             a->second(CarWrapper(w().car), nullptr, name);
         hook("Function Engine.GameViewportClient.Tick");
     }
-    // The plugin runs on the real clock: let its 50 ms grouping and 80 ms entry windows pass.
+    // Let the real-time grouping and entry windows pass, then supply two physics samples.
     void settle()
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(90));

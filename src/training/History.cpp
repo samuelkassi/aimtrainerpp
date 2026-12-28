@@ -1,4 +1,5 @@
 ﻿#include "History.h"
+#include "Csv.h"
 #include <algorithm>
 #include <chrono>
 #include <charconv>
@@ -17,23 +18,6 @@ constexpr std::string_view header =
     "s,streak_after,target_size,target_x,target_z,ball_x,ball_z,drop_type,spawn_distance,settings,random_drops,"
     "random_distances,random_targets";
 
-std::vector<std::string> fields(const std::string &line)
-{
-    std::vector<std::string> result(1);
-    bool quoted = false;
-    for (char c : line)
-    {
-        if (c == '"')
-            quoted = !quoted;
-        else if (c == ',' && !quoted)
-            result.emplace_back();
-        else
-            result.back() += c;
-    }
-    if (quoted)
-        return {};
-    return result;
-}
 int number(const std::string &s)
 {
     int n{};
@@ -45,22 +29,21 @@ std::string value(std::optional<double> v, int digits = 2)
 {
     return v && std::isfinite(*v) ? std::format("{:.{}f}", *v, digits) : "";
 }
-std::string stamp()
+std::string stamp(std::time_t now)
 {
-    auto now = std::time(nullptr);
     std::tm date{};
     localtime_s(&date, &now);
     char out[32]{};
     std::strftime(out, sizeof(out), "%Y-%m-%d,%H:%M:%S", &date);
     return out;
 }
-std::string encode(const Shot &s, const std::string &id, int index, int streak)
+std::string encode(const Shot &s, const std::string &id, int index, int streak, std::time_t when)
 {
     // Identifiers and labels are generated locally and contain no delimiters.
     auto settings = s.mode == Mode::Normal ? std::format("{},{},{},{}", s.settings.text(), int(s.settings.drops),
                                                          int(s.settings.distance), int(s.settings.size))
                                            : ",,,";
-    return std::format("{}-{},{},{}-{},{}", id, index, id, id, s.drill, stamp()) +
+    return std::format("{}-{},{},{}-{},{}", id, index, id, id, s.drill, stamp(when)) +
            std::format(",{},{},{},{},{},{},{},{},,,,", label(s.mode), s.result, s.reason, s.touches,
                        value(s.speed), value(s.wallSpeed), value(s.timeToShot, 3), streak) +
            std::format("{},{},{},{},{}", value(s.x), value(s.z), s.drop, value(s.distance), settings);
@@ -136,7 +119,7 @@ void History::warn(std::string text)
     report("Aim Trainer ++: " + text);
 }
 
-void History::read(const fs::path &path, bool record)
+void History::read(const fs::path &path, Format format)
 {
     std::error_code ec;
     if (!fs::exists(path, ec) && !ec)
@@ -145,8 +128,7 @@ void History::read(const fs::path &path, bool record)
     if (!in)
         return warn("Cannot read " + pathText(path));
     std::string line;
-    size_t width = 1, column = 0;
-    if (!record)
+    if (format == Format::Shots)
     {
         if (!std::getline(in, line))
         {
@@ -154,46 +136,50 @@ void History::read(const fs::path &path, bool record)
                 warn("Cannot read header in " + pathText(path));
             return;
         }
-        auto names = fields(line);
-        auto pos = std::find(names.begin(), names.end(), "streak_after");
-        if (pos == names.end())
-            return warn("No streak_after column in " + pathText(path));
-        width = names.size();
-        column = pos - names.begin();
+        if (line.starts_with("\xEF\xBB\xBF"))
+            line.erase(0, 3);
+        // Accept complete legacy prefixes, but never infer a score from an
+        // unrelated table just because one of its columns has the right name.
+        const auto width = fields(line).size();
+        if (width < 13 || !(line == header || (header.starts_with(line) && header[line.size()] == ',')))
+            return warn("Unrecognized shot history in " + pathText(path));
+        readShots(in, width);
     }
+    else
+        readRecords(in, format == Format::Groups);
+    if (in.bad())
+        warn("History read interrupted in " + pathText(path));
+}
+
+void History::readRecords(std::istream &in, bool grouped)
+{
+    for (std::string line; std::getline(in, line);)
+    {
+        auto row = fields(line);
+        if (row.size() != (grouped ? 2u : 1u))
+            continue;
+        const int group = grouped ? number(row[0]) : 0;
+        const int n = number(row.back());
+        if (n < 0 || group < 0 || group >= streakGroupCount || (grouped && !group))
+            continue;
+        auto &r = records[group];
+        r.persisted = std::max(r.persisted, n);
+        r.best = std::max(r.best, n);
+    }
+}
+
+void History::readShots(std::istream &in, size_t width)
+{
     std::string session;
     int lastGroup = 0, lastStreak = 0, carried = 0;
-    const bool grouped = record && path.filename() == "best-streaks.txt";
-    if (grouped)
+    for (std::string line; std::getline(in, line);)
     {
-        width = 2;
-        column = 1;
-    }
-    while (std::getline(in, line))
-    {
-        if (line.empty())
-            continue;
         auto row = fields(line);
-        if (row.size() != width)
+        if (row.size() != width || row[0].empty() || row[1].empty() ||
+            (row[6] != "made" && row[6] != "missed" && row[6] != "reset"))
             continue;
-        if (!record && width >= 13 &&
-            (row[0].empty() || row[1].empty() || (row[6] != "made" && row[6] != "missed" && row[6] != "reset")))
-            continue;
-        int n = number(row[column]);
+        int n = number(row[12]);
         if (n < 0)
-            continue;
-        if (record)
-        {
-            const int group = grouped ? number(row[0]) : 0;
-            if (group < 0 || group >= static_cast<int>(records.size()) || (grouped && !group))
-                continue;
-            auto &r = records[group];
-            r.persisted = std::max(r.persisted, n);
-            r.best = std::max(r.best, n);
-            continue;
-        }
-        records[0].best = std::max(records[0].best, n);
-        if (width < 13)
             continue;
         int group = 0;
         if (row[5] == "Easy")
@@ -203,23 +189,26 @@ void History::read(const fs::path &path, bool record)
         else if (row[5] == "Normal" && width >= 24)
         {
             auto bit = [](const std::string &s) { return s == "0" || s == "1"; };
-            if (bit(row[21]) && bit(row[22]) && bit(row[23]))
-                group = streakGroup(Mode::Normal, {row[21] == "1", row[22] == "1", row[23] == "1"});
+            if (!bit(row[21]) || !bit(row[22]) || !bit(row[23]))
+                continue;
+            group = streakGroup(Mode::Normal, {row[21] == "1", row[22] == "1", row[23] == "1"});
         }
+        else if (row[5] != "Normal")
+            continue;
+        if ((row[6] == "missed" && n != 0) || (row[6] == "made" && n == 0))
+            continue;
         // Older files could carry a streak across a change of drill settings.
         // Subtract the inherited part only while that exact run continues.
         if (session != row[1] || row[6] == "missed" || n - (row[6] == "made") != lastStreak)
             carried = 0;
         else if (group != lastGroup)
             carried = lastStreak;
-        if (group && row[6] == "made")
+        if (row[6] == "made")
             records[group].best = std::max(records[group].best, n - carried);
         session = row[1];
         lastGroup = group;
         lastStreak = n;
     }
-    if (in.bad())
-        warn("History read interrupted in " + pathText(path));
 }
 
 void History::remember(int group, int value)
@@ -236,22 +225,39 @@ void History::remember(int group, int value)
         warn("Cannot persist the all-time record. Check the local data folder.");
 }
 
+bool History::writeMain(std::string_view line)
+{
+    // An offline share can take seconds to fail. Send queued shots straight
+    // to recovery during the cooldown. Fast failures (e.g. Excel) retry normally.
+    using namespace std::chrono;
+    const auto start = steady_clock::now();
+    if (start < retryAt)
+        return false;
+    if (writeLine(file, line, true))
+        return true;
+    const auto end = steady_clock::now();
+    if (end - start > milliseconds(250))
+        retryAt = end + seconds(30);
+    return false;
+}
+
 int History::select(const fs::path &folder)
 {
     warned = blocked = false;
+    retryAt = {};
     file = (folder.empty() ? root : folder) / "shots.csv";
-    read(root / "best-streak.txt", true);
-    read(root / "best-streaks.txt", true);
-    read(root / "recovery" / "shots.csv", false);
-    read(root / "shots.csv", false);
-    if (file != root / "shots.csv")
+    read(root / "best-streak.txt", Format::Overall);
+    read(root / "best-streaks.txt", Format::Groups);
+    read(root / "recovery" / "shots.csv", Format::Shots);
+    read(root / "shots.csv", Format::Shots);
+    const bool custom = file != root / "shots.csv";
+    if (custom)
+        read(file, Format::Shots);
+    std::error_code ec;
+    if ((custom || fs::exists(file, ec)) && !writeMain({}))
     {
-        read(file, false);
-        if (!writeLine(file, {}, true))
-        {
-            blocked = true;
-            report("Aim Trainer ++: Cannot save shots in " + pathText(file) + ". They go to the recovery folder until this is fixed.");
-        }
+        blocked = true;
+        report("Aim Trainer ++: Cannot save shots in " + pathText(file) + ". Will try local recovery.");
     }
     for (int i = 1; i < static_cast<int>(records.size()); ++i)
     {
@@ -262,15 +268,16 @@ int History::select(const fs::path &folder)
     return records[0].best;
 }
 
-bool History::append(const Shot &s, const std::string &id, int index, const Stats &stats)
+bool History::append(const Shot &s, const std::string &id, int index, const Stats &stats, std::time_t when)
 {
-    auto line = encode(s, id, index, stats.streak);
-    bool ok = writeLine(file, line, true);
+    auto line = encode(s, id, index, stats.streak, when);
+    bool ok = writeMain(line);
     const auto fallback = root / "recovery" / "shots.csv";
     if (ok && blocked)
     {
         blocked = false;
-        report("Aim Trainer ++: Shots are saving to " + pathText(file) + " again. Any from before are in " + pathText(fallback));
+        report("Aim Trainer ++: Shots are saving to " + pathText(file) + " again. Check F6 for unsaved rows. "
+               "Successful recovery writes stay in " + pathText(fallback));
     }
     else if (!ok)
     {

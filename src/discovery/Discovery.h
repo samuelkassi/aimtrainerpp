@@ -10,6 +10,7 @@
 
 namespace aim
 {
+#define AIM_DISCOVERY_VERSION "0.0.2"
 class Discovery
 {
   public:

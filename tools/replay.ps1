@@ -1,11 +1,7 @@
 ﻿param([Parameter(Mandatory=$true)][string[]]$Recording, [switch]$ExcludeResets)
 . "$PSScriptRoot\common.ps1"
 $paths = @($Recording | ForEach-Object { (Resolve-Path -LiteralPath $_).Path })
-if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
-    $vs = Get-VsPath
-    Import-Module (Join-Path $vs 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
-    Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64' | Out-Null
-}
+Enter-AimDevShell
 $dir=Join-Path $Root 'build\replay'
 New-Item -ItemType Directory -Force $dir | Out-Null
 Push-Location $dir
@@ -21,4 +17,3 @@ try {
         "Exported to $dest"
     }
 } finally { Pop-Location }
-

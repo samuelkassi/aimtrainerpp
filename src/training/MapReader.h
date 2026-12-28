@@ -52,10 +52,7 @@ class MapReader
         f.count = SequenceVariableWrapper(score).GetInt();
         f.lives = SequenceVariableWrapper(lives).GetInt();
         f.countdown = SequenceVariableWrapper(timer).GetInt();
-        f.mode = flag(survival) ? Mode::Survival
-                 : flag(easy)   ? Mode::Easy
-                 : flag(normal) ? Mode::Normal
-                                : Mode::Lobby;
+        f.mode = activeMode(flag(normal), flag(easy), flag(survival));
         f.settings = {flag(drops), flag(distance), flag(size)};
         f.inField = flag(field);
         f.resetting = flag(reset);

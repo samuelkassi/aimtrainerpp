@@ -1,6 +1,5 @@
 // Tests for the 0.2.2 rule: every drill entry is a fresh session. Included by stage2.cpp.
-// Written from the "Fresh sessions" section of stages/2-settings.md, the brief and the map's own logic:
-// the exit signs only clear ResetInField (and set ReturnedToSpawn in Survival). The mode flag stays on
+// The exit signs only clear ResetInField (and set ReturnedToSpawn in Survival). The mode flag stays on
 // until a different mode is picked.
 #pragma once
 

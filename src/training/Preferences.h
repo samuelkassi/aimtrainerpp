@@ -9,6 +9,27 @@
 
 namespace aim::training
 {
+inline constexpr char resetName[] = "aimtrainerpp_reset_is_miss";
+inline constexpr char overlayName[] = "aimtrainerpp_overlay";
+inline constexpr char horizontalName[] = "aimtrainerpp_overlay_x";
+inline constexpr char verticalName[] = "aimtrainerpp_overlay_y";
+inline constexpr char sizeName[] = "aimtrainerpp_overlay_size";
+inline constexpr char folderName[] = "aimtrainerpp_csv_folder";
+
+inline bool absoluteFolder(const std::string &text)
+{
+    if (text.empty() || text.find_first_of("\"<>|*\r\n\t") != std::string::npos)
+        return false;
+    try
+    {
+        return std::filesystem::path(std::u8string(text.begin(), text.end())).is_absolute();
+    }
+    catch (const std::exception &)
+    {
+        return false;
+    }
+}
+
 struct Preferences
 {
     OverlayLayout layout;

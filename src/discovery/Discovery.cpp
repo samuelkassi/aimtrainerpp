@@ -173,7 +173,7 @@ void Discovery::start()
     ticks << "t,world_time,ball_x,ball_y,ball_z,ball_vx,ball_vy,ball_vz,car_x,car_y,car_z,car_vx,car_vy,car_vz,"
              "count\n";
     origin = std::chrono::steady_clock::now();
-    console->log(L"Aim Trainer ++ 0.0.2 recording in " + dir.wstring());
+    console->log(L"Aim Trainer ++ " AIM_DISCOVERY_VERSION L" recording in " + dir.wstring());
     sampleTime();
     poll(true);
     flush();
@@ -398,7 +398,7 @@ void Discovery::recordTarget(const std::string &name, Point location, const std:
 void Discovery::status()
 {
     if (!sequence || !events.is_open())
-        return console->log("Aim Trainer ++ 0.0.2: no active recording.");
+        return console->log("Aim Trainer ++ " AIM_DISCOVERY_VERSION ": no active recording.");
     if (active.size() == 1)
     {
         auto &[name, pos] = *active.begin();
@@ -406,11 +406,11 @@ void Discovery::status()
                            : name.ends_with("_1") ? "medium"
                            : name.ends_with("_7") ? "small"
                                                   : "easy";
-        console->log(std::format("Aim Trainer ++ 0.0.2: {} {} at {}", size, name, pos));
+        console->log(std::format("Aim Trainer ++ " AIM_DISCOVERY_VERSION ": {} {} at {}", size, name, pos));
         row("status", name, "", pos, size);
     }
     else
-        console->log(std::format("Aim Trainer ++ 0.0.2: {} active triggers, {} action bindings, last candidate {}",
+        console->log(std::format("Aim Trainer ++ " AIM_DISCOVERY_VERSION ": {} active triggers, {} action bindings, last candidate {}",
                                  active.size(), actions.size(), lastCandidate.empty() ? "none" : lastCandidate));
     flush();
 }
@@ -465,7 +465,7 @@ void Discovery::poll(bool initial, bool mainOnly)
     {
         row("event", "map_load", "", game->GetCurrentMap(),
             std::format("{} variables, {} triggers", vars.size(), targets.size()));
-        row("event", "target_bindings", "", std::to_string(actions.size()), "0.0.2");
+        row("event", "target_bindings", "", std::to_string(actions.size()), AIM_DISCOVERY_VERSION);
         if (targets.empty() && actions.empty())
             console->log("Aim Trainer ++ found no target bindings. Use aim_status after entering a drill.");
     }
@@ -638,7 +638,9 @@ void Discovery::event(const std::string &name, bool unload, bool touch)
         if (!events.is_open() || !attach())
             return;
     }
-    if (unload)
+    // Destroyed may arrive after the new world has loaded. Detach old
+    // wrappers below, but only PreLoad requires a matching PostLoad.
+    if (unload && name.ends_with("HandlePreLoadMap"))
         loading = true;
     if (!events.is_open() || !sequence)
         return;

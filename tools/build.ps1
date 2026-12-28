@@ -24,7 +24,7 @@ try {
         }
         if (!$aliasDrive) { throw 'No free drive letter for the neutral build.' }
     }
-    $target = if ($Neutral) { 'Rebuild' } else { 'Build' }
+    $target = 'Rebuild' # File tracking is disabled. Always pick up changed headers.
     & $msbuild (Join-Path $source 'aimtrainerpp.vcxproj') "-t:$target" -p:Configuration=Release -p:Platform=x64 "-p:PlatformToolset=$Toolset" "-p:BakkesModSdkPath=$sdk" `
         -p:TrackFileAccess=false -p:PostBuildEventUseInBuild=false -v:quiet -nologo "-flp:logfile=$log;verbosity=normal" | Out-Null
     $code = $LASTEXITCODE
@@ -53,4 +53,3 @@ foreach ($value in @([Text.Encoding]::UTF8.GetString($bytes), [Text.Encoding]::U
 }
 "Embedded path check passed."
 "Build OK. plugins\aimtrainerpp.dll = $(Get-ShortHash $BuiltDll). Installed = $(Get-ShortHash $InstalledDll)."
-

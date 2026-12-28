@@ -14,20 +14,6 @@ class SettingsPage : public BakkesMod::Plugin::PluginSettingsWindow
     std::string lastFolder;
     bool invalidPath = false;
 
-    static bool absoluteFolder(const std::string &text)
-    {
-        if (text.empty() || text.find_first_of("\"<>|*\r\n\t") != std::string::npos)
-            return false;
-        try
-        {
-            return std::filesystem::path(std::u8string(text.begin(), text.end())).is_absolute();
-        }
-        catch (const std::exception &)
-        {
-            return false;
-        }
-    }
-
   public:
     std::string GetPluginName() override { return "Aim Trainer ++"; }
     void SetImGuiContext(uintptr_t context) override
@@ -43,7 +29,7 @@ class SettingsPage : public BakkesMod::Plugin::PluginSettingsWindow
         ImGui::TextUnformatted("Training");
         ImGui::Separator();
         if (ImGui::Checkbox("Count resets as misses", &prefs.countReset))
-            set("aimtrainerpp_reset_is_miss", prefs.countReset ? "1" : "0");
+            set(resetName, prefs.countReset ? "1" : "0");
         ImGui::TextDisabled("Excluded resets are still saved to the CSV.");
         if (active)
         {
@@ -60,7 +46,7 @@ class SettingsPage : public BakkesMod::Plugin::PluginSettingsWindow
         ImGui::TextUnformatted("Overlay");
         ImGui::Separator();
         if (ImGui::Checkbox("Show overlay", &prefs.overlay))
-            set("aimtrainerpp_overlay", prefs.overlay ? "1" : "0");
+            set(overlayName, prefs.overlay ? "1" : "0");
         if (!prefs.overlay)
             ImGui::TextDisabled("Shot tracking continues while hidden.");
         auto slider = [&](const char *label, const char *name, float value, float low = 0, float high = 1) {
@@ -69,16 +55,16 @@ class SettingsPage : public BakkesMod::Plugin::PluginSettingsWindow
                 set(name, std::format("{:.5f}", std::clamp(percent / 100.f, low, high)));
         };
         ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x * .55f);
-        slider("Horizontal position", "aimtrainerpp_overlay_x", prefs.layout.x);
-        slider("Vertical position", "aimtrainerpp_overlay_y", prefs.layout.y);
-        slider("Size", "aimtrainerpp_overlay_size", prefs.layout.size, OverlayLayout::minSize, OverlayLayout::maxSize);
+        slider("Horizontal position", horizontalName, prefs.layout.x);
+        slider("Vertical position", verticalName, prefs.layout.y);
+        slider("Size", sizeName, prefs.layout.size, OverlayLayout::minSize, OverlayLayout::maxSize);
         ImGui::PopItemWidth();
         if (ImGui::Button("Restore layout"))
         {
             const OverlayLayout defaults;
-            set("aimtrainerpp_overlay_x", std::format("{}", defaults.x));
-            set("aimtrainerpp_overlay_y", std::format("{}", defaults.y));
-            set("aimtrainerpp_overlay_size", std::format("{}", defaults.size));
+            set(horizontalName, std::format("{}", defaults.x));
+            set(verticalName, std::format("{}", defaults.y));
+            set(sizeName, std::format("{}", defaults.size));
         }
 
         ImGui::Spacing();
@@ -87,12 +73,17 @@ class SettingsPage : public BakkesMod::Plugin::PluginSettingsWindow
         ImGui::TextWrapped("CSV destination: %s", destination.c_str());
         if (warning)
             ImGui::TextColored(ImVec4(1.f, .55f, .4f, 1.f), "CSV warning. Check F6 for details.");
+        const auto selectedFolder = [&] {
+            return prefs.folder == "local" ? folderText(destination.substr(0, destination.find_last_of("\\/") + 1))
+                                           : prefs.folder;
+        };
         if (lastFolder != prefs.folder)
         {
             lastFolder = prefs.folder;
             draft.fill(0);
-            if (lastFolder != "local" && lastFolder.size() < draft.size())
-                std::copy(lastFolder.begin(), lastFolder.end(), draft.begin());
+            const auto text = selectedFolder();
+            if (text.size() < draft.size())
+                std::copy(text.begin(), text.end(), draft.begin());
             invalidPath = false;
         }
         ImGui::PushItemWidth(-1.f);
@@ -104,14 +95,15 @@ class SettingsPage : public BakkesMod::Plugin::PluginSettingsWindow
             const auto folder = folderText(draft.data());
             invalidPath = !absoluteFolder(folder);
             if (!invalidPath)
-                set("aimtrainerpp_csv_folder", folder);
+                set(folderName, folder == selectedFolder() ? prefs.folder : folder);
         }
         ImGui::SameLine();
         if (ImGui::Button("Use default folder"))
         {
             draft.fill(0);
+            lastFolder.clear();
             invalidPath = false;
-            set("aimtrainerpp_csv_folder", "local");
+            set(folderName, "local");
         }
         if (invalidPath)
             ImGui::TextColored(ImVec4(1.f, .55f, .4f, 1.f), "Enter an absolute folder path without quotes.");

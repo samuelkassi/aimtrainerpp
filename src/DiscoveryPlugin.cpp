@@ -17,7 +17,7 @@ class AimTrainerPP : public BakkesMod::Plugin::BakkesModPlugin
 
 #undef BAKKESMOD_STANDARD_PLUGIN_STUFF
 #define BAKKESMOD_STANDARD_PLUGIN_STUFF BAKKESMOD_PLUGIN_API_VERSION, "DiscoveryPlugin.cpp"
-BAKKESMOD_PLUGIN(AimTrainerPP, "Aim Trainer ++", "0.0.2", PLUGINTYPE_FREEPLAY)
+BAKKESMOD_PLUGIN(AimTrainerPP, "Aim Trainer ++", AIM_DISCOVERY_VERSION, PLUGINTYPE_FREEPLAY)
 
 void AimTrainerPP::onLoad()
 {

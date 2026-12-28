@@ -1,5 +1,4 @@
 // Tests for the separate records of 0.1.3 and 0.1.4 and the review fixes of 0.1.1.
-// Written from BRIEF.md and stages/1-tracker.md. Included by stage1.cpp.
 #pragma once
 
 void LongFreezes()
@@ -18,7 +17,7 @@ void LongFreezes()
             miss.tick(gap);
             miss.wait(.4f);
             miss.make();
-            expect(miss.log(), "made/target missed/wall made/target", (gap > .5f ? "BUG miss" : "miss") + name);
+            expect(miss.log(), "made/target missed/wall made/target", "miss" + name);
             Sim made;
             made.enter(Mode::Normal);
             made.hit(3000, from);
@@ -27,7 +26,7 @@ void LongFreezes()
             made.tick(gap);
             made.wait(.4f);
             made.miss();
-            expect(made.log(), "made/target missed/wall", (gap > .5f ? "BUG make" : "make") + name);
+            expect(made.log(), "made/target missed/wall", "make" + name);
         }
 }
 
@@ -188,6 +187,15 @@ void SavedRecords(const fs::path &box)
         check(h.bestFor(b.mode, b.settings) == 2, "old run, second setup only gets its own 2",
               std::to_string(h.bestFor(b.mode, b.settings)));
         check(h.bestFor(Mode::Easy, {}) == 4, "a run after a miss counts in full", std::to_string(h.bestFor(Mode::Easy, {})));
+        check(h.bestFor(Mode::Lobby, {}) == 4 && open(box / "mixed").select({}) == 4,
+              "the lobby record and its persisted value discount inherited streaks");
+    }
+    {
+        const auto dir = box / "foreign";
+        WriteText(dir / "away" / "shots.csv", "player,streak_after\r\nother,987\r\n");
+        auto h = open(dir);
+        check(h.select(dir / "away") == 0, "a foreign streak column cannot seed the lobby record");
+        check(open(dir).select({}) == 0, "a foreign streak cannot persist into a fresh session");
     }
     {
         // Rows from the current build start again at 1 after a change of setup.
@@ -293,7 +301,7 @@ void LiveRecords(const fs::path &box)
         r.hook("Function TAGame.LoadingScreen_TA.HandlePostLoadMap");
         r.tick();
         r.command("aim_status");
-        check(Has(r.said(), "all-time best 13 |"), "BUG aim_status outside the map shows the overall best", r.said());
+        check(Has(r.said(), "all-time best 13 |"), "aim_status outside the map shows the overall best", r.said());
         check(r.w().badReads == 0, "nothing dead is read", r.w().firstBadRead);
     }
 }

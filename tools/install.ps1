@@ -6,6 +6,7 @@ function Confirm-GameClosed {
     }
 }
 Confirm-GameClosed
+$backup = $null
 $expected = (Get-FileHash -LiteralPath $BuiltDll -Algorithm SHA256).Hash
 if (Test-Path -LiteralPath $InstalledDll) {
     $previous = (Get-FileHash -LiteralPath $InstalledDll -Algorithm SHA256).Hash
@@ -22,9 +23,41 @@ if (Test-Path -LiteralPath $InstalledDll) {
     }
     "Saved previous DLL in $backup"
 }
-Confirm-GameClosed
-Copy-Item -LiteralPath $BuiltDll -Destination $InstalledDll -Force
-if ((Get-FileHash -LiteralPath $InstalledDll -Algorithm SHA256).Hash -ne $expected) {
-    throw 'Installed DLL failed verification.'
+# Stage beside the target so replacement stays on the same volume.
+$staged = "$InstalledDll.$([guid]::NewGuid()).tmp"
+$replaced = $false
+try {
+    Copy-Item -LiteralPath $BuiltDll -Destination $staged
+    if ((Get-FileHash -LiteralPath $staged -Algorithm SHA256).Hash -ne $expected) { throw 'Staging failed.' }
+    Confirm-GameClosed
+    if ($backup) {
+        if ((Get-FileHash -LiteralPath $InstalledDll -Algorithm SHA256).Hash -ne $previous) {
+            throw 'Installed DLL changed during backup. Run the installer again.'
+        }
+        [IO.File]::Replace($staged, $InstalledDll, "$staged.old")
+    } else {
+        [IO.File]::Move($staged, $InstalledDll)
+    }
+    $replaced = $true
+    if ((Get-FileHash -LiteralPath $InstalledDll -Algorithm SHA256).Hash -ne $expected) {
+        throw 'Installed DLL failed verification.'
+    }
+} catch {
+    if ($replaced) {
+        Confirm-GameClosed
+        if ($backup) {
+            [IO.File]::Replace("$staged.old", $InstalledDll, "$staged.failed")
+            if ((Get-FileHash -LiteralPath $InstalledDll -Algorithm SHA256).Hash -ne $previous) {
+                throw "Rollback verification failed. Restore $backup before launching Rocket League."
+            }
+        } else {
+            [IO.File]::Move($InstalledDll, "$staged.failed")
+        }
+    }
+    throw
+} finally {
+    foreach ($path in @($staged, "$staged.old")) {
+        if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -ErrorAction SilentlyContinue }
+    }
 }
 "Installed and verified $expected"

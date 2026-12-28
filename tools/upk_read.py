@@ -1,7 +1,6 @@
 """Read an Unreal Engine 3 workshop map (.upk, package version 868, uncompressed) without the game.
-Checked on Neon Heights Rings only. Needs numpy."""
-import math, struct
-import numpy as np
+Only table and property decoding is needed by kismet_dump."""
+import struct
 r = struct.unpack_from
 
 class U:
@@ -81,46 +80,3 @@ def arr_struct(u,raw,own_end=None):
     return out
 def arr_int(raw):
     n=r('<i',raw,0)[0];return list(r(f'<{n}i',raw,4))
-
-def rot(R):
-    """Unreal rotator to a matrix whose rows are forward, right, up."""
-    p,y,ro=[x*math.pi/32768 for x in R]
-    cp,sp,cy,sy,cr,sr=math.cos(p),math.sin(p),math.cos(y),math.sin(y),math.cos(ro),math.sin(ro)
-    return np.array([[cp*cy,cp*sy,sp],[sr*sp*cy-cr*sy,sr*sp*sy+cr*cy,-sr*cp],[-(cr*sp*cy+sr*sy),cy*sr-cr*sp*sy,cr*cp]])
-
-def scale(actor, comp=None):
-    s=np.array(actor.get('DrawScale3D',(1,1,1)))*actor.get('DrawScale',1.0)
-    if comp:  # the component has its own scale (11.24 on the rings): leaving it out makes rings 11x too small
-        s=s*comp.get('Scale',1.0)*np.array(comp.get('Scale3D',(1,1,1)))
-    return s
-
-def to_world(actor, v, comp=None):
-    return ((v-np.array(actor.get('PrePivot',(0,0,0))))*scale(actor,comp))@rot(actor.get('Rotation',(0,0,0)))+np.array(actor.get('Location',(0,0,0)))
-
-def static_mesh(u, i):
-    """Collision triangles and vertices of a StaticMesh export, in local units."""
-    d=u.d; p,o,end=obj(u,i); o+=28+4+24
-    es,n=r('<ii',d,o); o+=8+es*n
-    es,nt=r('<ii',d,o); o+=8
-    assert es==8, 'unexpected collision triangle size'
-    tri=np.frombuffer(d,'<u2',nt*4,o).reshape(-1,4)[:,:3].astype('<i4'); o+=es*nt
-    nv=int(tri.max())+1
-    for m in range(o,end-16):
-        if d[m:m+4]==b'\x0c\0\0\0':
-            c=r('<i',d,m+4)[0]
-            if nv<=c<200000 and r('<ii',d,m+8)==(12,c):
-                return tri,np.frombuffer(d,'<f4',c*3,m+16).reshape(-1,3).astype(float)
-    raise ValueError('vertex buffer not found')
-
-def polys(u, i):
-    """Polygons of a brush (trigger volumes), in local units."""
-    d=u.d; e=u.exps[i-1]; end=e['off']+e['size']; q=e['off']+12; n=r('<i',d,q)[0]; q+=12
-    for trailer in range(24,90,4):
-        k=q; out=[]
-        for _ in range(n):
-            if k+52>end: break
-            m=r('<i',d,k+48)[0]
-            if not 3<=m<=64: break
-            out.append(np.frombuffer(d,'<f4',3*m,k+52).reshape(-1,3).astype(float)); k+=52+12*m+trailer
-        if len(out)==n and k==end: return out
-    raise ValueError('could not read brush')

@@ -21,7 +21,15 @@ Open **F2 > Plugins > Aim Trainer ++**. You can change settings even while you'r
 - Turn off **Show overlay** to train without the panel. Shots still count and save.
 - **Count resets as misses** starts on. Turn it off to record future manual resets as `reset` without affecting accuracy or streaks.
 - On the map, **Reset session** clears the current totals and streaks. It preserves saved shots and all-time records. A shot still in flight counts in the session where it finishes.
-- Under **Shot history**, enter a full folder path without quotes and select **Apply folder**. **Use default folder** switches back. Existing files stay where they are. The folder is checked as soon as you apply it. If it cannot be used, a CSV warning appears and shots go to the `recovery` folder in the plugin's data folder. The same happens while `shots.csv` is open in Excel. The warning ends with the first shot that reaches the file again. F6 has the details.
+- Under **Shot history**, enter a full folder path without quotes and select **Apply folder**. **Use default folder** switches back. Existing files stay where they are. The plugin checks custom folders and existing default files when selected. It creates a new default CSV on the first shot.
+
+### If a CSV warning appears
+
+Open F6 for the cause. A slow destination can delay saving. Folder changes and shots are processed in order, and the plugin waits for queued writes on unload. A crash before the queue drains can lose pending shots. For the shortest delay, use a local folder.
+
+- If the main file is locked or incompatible, the plugin tries `recovery\shots.csv` in its data folder. Close Excel or fix the folder. The first successful main write clears the destination warning. After a slow failed write, the plugin uses recovery for 30 seconds before trying again. Reapplying the folder retries immediately.
+- Recovery rows stay in the recovery file. If both writes fail, copy the **Unsaved row** from F6 before closing the game.
+- A history read error, record save error or unsaved shot keeps the warning visible. Resolve the problem and reapply the folder to recheck it. Reapplying cannot restore unsaved rows.
 
 ## Commands
 
@@ -38,7 +46,7 @@ Open the console with F6.
 | `aimtrainerpp_reset_is_miss 0` | Leave manual resets out of your accuracy and streak. They count as misses by default |
 | `aimtrainerpp_csv_folder "C:\path"` | Save `shots.csv` somewhere else. Use `local` for the default |
 
-The default folder is `%APPDATA%\bakkesmod\bakkesmod\data\aimtrainerpp`.
+The default folder is `data\aimtrainerpp` inside BakkesMod, normally `%APPDATA%\bakkesmod\bakkesmod\data\aimtrainerpp`.
 
 ## Building
 
@@ -49,7 +57,9 @@ powershell -ExecutionPolicy Bypass -File tools\build.ps1 -Toolset v145
 powershell -ExecutionPolicy Bypass -File tools\install.ps1
 ```
 
-Close Rocket League before installing. The install script backs up the DLL it replaces.
+Close Rocket League before installing. The installer uses the registered BakkesMod location when its plugins folder exists, then falls back to the standard AppData location. It verifies the staged DLL and backs up any previous version under `build\backups`. If verification fails after replacement, it attempts to restore the old DLL. Keep the game closed until the installer finishes.
+
+Start Rocket League with BakkesMod. Open F6 and run `plugin load aimtrainerpp` if the plugin is not already loaded. Run `aim_status` to check the version and CSV destination. To load automatically, add `plugin load aimtrainerpp` once to BakkesMod's `cfg\plugins.cfg`. Avoid running an older copy alongside it, which can duplicate shot logging.
 
 ## Tests
 
@@ -59,9 +69,12 @@ The tests run the real plugin code against a small stand-in for the BakkesMod SD
 powershell -ExecutionPolicy Bypass -File tests\stage0.ps1
 powershell -ExecutionPolicy Bypass -File tests\stage1.ps1
 powershell -ExecutionPolicy Bypass -File tests\stage2.ps1
+powershell -ExecutionPolicy Bypass -File tests\installer.ps1
 ```
 
-Stage 0 covers the discovery logger that was used to work out how the map behaves. Stage 1 covers the shot tracker. Stage 2 works the settings page with a simulated mouse and keyboard. Checks starting with `BUG` are known faults and fail until they are fixed.
+Stage 0 covers the discovery logger that was used to work out how the map behaves. Stage 1 covers the shot tracker. Stage 2 works the settings page with a simulated mouse and keyboard. The installer tests use temporary files and simulate the registry and game state.
+
+Optional replay checks need your own discovery recordings and labels. Run `tests\stage1.ps1 -ReplayCases <file.csv>` or use `-Recordings` with a local `docs\replay-cases.csv`. The manifest needs three columns. `Recording` names a folder under the plugin's `discovery` data directory. `Labels` names a TSV relative to the manifest. `ResultColumn` names the outcome column alongside `log_s` and `mode` in that TSV. Use `made`, `missed`, `reset` or `timeout` as outcomes.
 
 ## Credits
 

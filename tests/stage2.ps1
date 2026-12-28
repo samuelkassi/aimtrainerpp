@@ -1,14 +1,9 @@
 # Stage 2 independent tests. Builds the real plugin with its ImGui settings page against tests\fakesdk and works the controls.
 # Never touches the game, the installed plugin or real training data. Never edit the tests to get a pass.
-# Checks whose name starts with BUG describe faults found in review. They fail until fixed.
 # -Source and -Out let the same tests run on a changed copy of src.
 param([string]$Source = 'src', [string]$Out)
 . "$PSScriptRoot\..\tools\common.ps1"
-if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
-    $vs = Get-VsPath
-    Import-Module (Join-Path $vs 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
-    Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64' | Out-Null
-}
+Enter-AimDevShell
 if (-not $Out) { $Out = Join-Path $Root 'build\test-stage2' }
 $sandbox = Join-Path $Out ([guid]::NewGuid())
 New-Item -ItemType Directory -Force $sandbox | Out-Null
