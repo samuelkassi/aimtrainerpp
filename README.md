@@ -1,8 +1,19 @@
 # Aim Trainer ++
 
-A BakkesMod plugin for Rocket League that tracks your shots on Coco's Aim Training workshop map. It logs every make and miss with its speed, and shows your accuracy and streaks on screen.
+Track accuracy, shot speed and streaks on [Aim training by CoCo](https://steamcommunity.com/sharedfiles/filedetails/?id=1906378036) in Rocket League. Aim Trainer ++ adds a movable overlay and saves every attempt to a CSV so you can compare sessions later.
 
-**In development.** There is no release yet. In the console and in file names it is `aimtrainerpp`.
+[Download Aim Trainer ++ for Windows](https://github.com/samuelkassi/aimtrainerpp/releases/latest/download/aimtrainerpp-windows-x64.zip) · [Release notes](https://github.com/samuelkassi/aimtrainerpp/releases/latest)
+
+## Install
+
+You need [BakkesMod](https://bakkesmod.com/) and a separate copy of the workshop map.
+
+1. Close Rocket League. In the BakkesMod injector, choose **File > Open BakkesMod folder**.
+2. Extract `aimtrainerpp-windows-x64.zip` into that folder. Merge the folders so the DLL ends up at `plugins\aimtrainerpp.dll`. Existing shot data stays in place.
+3. Start Rocket League with BakkesMod. Open F6 and enter `plugin load aimtrainerpp`. Run `aim_status` to check the version and CSV location.
+4. Load the map in Free Play and choose Normal, Easy or Survival. Open **F2 > Plugins > Aim Trainer ++** to adjust the panel.
+
+To load automatically, add `plugin load aimtrainerpp` once to BakkesMod's `cfg\plugins.cfg`. Avoid running an older copy alongside it, which can duplicate shot logging.
 
 ## What it does
 
@@ -50,7 +61,7 @@ The default folder is `data\aimtrainerpp` inside BakkesMod, normally `%APPDATA%\
 
 ## Building
 
-You need Windows, BakkesMod, and Visual Studio with the C++ desktop tools and a Windows 11 SDK. Pass the toolset you have, `v143` or `v145`.
+You need Windows, BakkesMod, and Visual Studio with the C++ desktop tools and a Windows 11 SDK. Pass the toolset you have, `v143` or `v145`. For a direct Visual Studio build, set `BAKKESMOD_SDK` to the SDK folder containing `include` and `lib`, then open `aimtrainerpp.sln` and build **Release | x64**.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\build.ps1 -Toolset v145
@@ -58,8 +69,6 @@ powershell -ExecutionPolicy Bypass -File tools\install.ps1
 ```
 
 Close Rocket League before installing. The installer uses the registered BakkesMod location when its plugins folder exists, then falls back to the standard AppData location. It verifies the staged DLL and backs up any previous version under `build\backups`. If verification fails after replacement, it attempts to restore the old DLL. Keep the game closed until the installer finishes.
-
-Start Rocket League with BakkesMod. Open F6 and run `plugin load aimtrainerpp` if the plugin is not already loaded. Run `aim_status` to check the version and CSV destination. To load automatically, add `plugin load aimtrainerpp` once to BakkesMod's `cfg\plugins.cfg`. Avoid running an older copy alongside it, which can duplicate shot logging.
 
 ## Tests
 
