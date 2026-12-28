@@ -92,3 +92,7 @@ The Aim Training map is by Coco. This plugin only reads it and is not affiliated
 The [BakkesMod SDK](https://github.com/bakkesmodorg/BakkesModSDK) comes from your own BakkesMod install and is not included here.
 
 The settings page uses Dear ImGui 1.75, included under its [MIT license](src/third_party/imgui/LICENSE.txt).
+
+## License
+
+Aim Trainer ++ is released under the [MIT License](LICENSE). Copyright (c) 2026 samuelkassi.
